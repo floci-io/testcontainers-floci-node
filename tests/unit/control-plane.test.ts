@@ -1,7 +1,8 @@
 import http from 'http';
 import { AddressInfo } from 'net';
+import { GenericContainer } from 'testcontainers';
 import type { BoundPorts, StartedTestContainer } from 'testcontainers';
-import { AWS, AZ, GCP, OCI, StartedFlociContainer } from '../../src';
+import { AWS, AZ, GCP, FlociContainer, OCI, StartedFlociContainer, TlsConfig } from '../../src';
 import type { CloudDescriptor } from '../../src';
 import { CONTROL_PLANE, ControlPlane, ControlPlaneWait, StartedFlociBaseContainer } from '../../src/core';
 import { pinnedImages } from '../integration/images';
@@ -318,6 +319,54 @@ describe('the aws certificate', () => {
     const port = await stub.start();
     await expect(startedAws(port, true).getTlsCertificate()).resolves.toBe(PEM.body);
     expect(stub.requests).toEqual(['GET /_floci/tls-cert', 'GET /_floci/ca.pem']);
+  });
+});
+
+describe('TLS on a started aws container', () => {
+  afterEach(() => jest.restoreAllMocks());
+
+  /** Start `floci` with Docker stubbed out, its port mapped to the stub emulator. */
+  const startAgainstStub = async (floci: FlociContainer, port: number) => {
+    jest.spyOn(GenericContainer.prototype, 'start').mockResolvedValue({
+      getHost: () => '127.0.0.1',
+      getMappedPort: () => port,
+    } as unknown as StartedTestContainer);
+    return floci.start();
+  };
+
+  it('is on when enabled through TlsConfig', async () => {
+    stub = new StubEmulator({ 'GET /_floci/tls-cert': PEM });
+    const port = await stub.start();
+    const started = await startAgainstStub(new FlociContainer().withTlsConfig(new TlsConfig(true)), port);
+    expect(started.getSecureEndpoint()).toBe(`https://127.0.0.1:${port}`);
+    await expect(started.getTlsCertificate()).resolves.toBe(PEM.body);
+  });
+
+  it('is on when enabled through a raw withEnv', async () => {
+    stub = new StubEmulator({ 'GET /_floci/tls-cert': PEM });
+    const port = await stub.start();
+    const started = await startAgainstStub(new FlociContainer().withEnv('FLOCI_TLS_ENABLED', 'true'), port);
+    expect(started.getSecureEndpoint()).toBe(`https://127.0.0.1:${port}`);
+    await expect(started.getTlsCertificate()).resolves.toBe(PEM.body);
+  });
+
+  it('is off by default, and asks the emulator nothing', async () => {
+    stub = new StubEmulator({ 'GET /_floci/tls-cert': PEM, 'GET /_floci/ca.pem': PEM });
+    const port = await stub.start();
+    const started = await startAgainstStub(new FlociContainer(), port);
+    expect(() => started.getSecureEndpoint()).toThrow('TLS is not enabled');
+    await expect(started.getTlsCertificate()).rejects.toThrow('TLS is not enabled');
+    expect(stub.requests).toEqual([]);
+  });
+
+  it('is off when withEnv turns off what TlsConfig turned on', async () => {
+    stub = new StubEmulator({ 'GET /_floci/tls-cert': PEM });
+    const port = await stub.start();
+    const floci = new FlociContainer().withTlsConfig(new TlsConfig(true)).withEnv('FLOCI_TLS_ENABLED', 'false');
+    const started = await startAgainstStub(floci, port);
+    expect(() => started.getSecureEndpoint()).toThrow('TLS is not enabled');
+    await expect(started.getTlsCertificate()).rejects.toThrow('TLS is not enabled');
+    expect(stub.requests).toEqual([]);
   });
 });
 

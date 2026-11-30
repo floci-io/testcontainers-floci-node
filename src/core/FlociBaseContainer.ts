@@ -250,12 +250,14 @@ export abstract class FlociBaseContainer {
   /**
    * Start the emulator and wait until its health path answers 200, over HTTPS as well when TLS
    * is enabled. `controlPlane` holds what the wait learnt about the image's control plane; hand it
-   * to the started container.
+   * to the started container. `tlsEnabled` says whether the container's final env turned TLS on,
+   * however it was set (a TLS config or a raw `withEnv`).
    */
   protected async startContainer(): Promise<{
     container: StartedTestContainer;
     network?: StartedNetwork;
     controlPlane: ControlPlane;
+    tlsEnabled: boolean;
   }> {
     let network: StartedNetwork | undefined;
     if (this.dedicatedNetworkName) {
@@ -280,7 +282,7 @@ export abstract class FlociBaseContainer {
     if (network) {
       container = container.withNetwork(network);
     }
-    return { container: await container.start(), network, controlPlane };
+    return { container: await container.start(), network, controlPlane, tlsEnabled: tlsEnabled(this.descriptor, env) };
   }
 }
 

@@ -665,7 +665,7 @@ export class FlociContainer extends FlociBaseContainer {
   }
 
   async start(): Promise<StartedFlociContainer> {
-    const { container, network, controlPlane } = await this.startContainer();
+    const { container, network, controlPlane, tlsEnabled } = await this.startContainer();
     return new StartedFlociContainer(container, {
       region: this.envVars['FLOCI_DEFAULT_REGION'] ?? FlociContainer.DEFAULT_REGION,
       availabilityZone: this.envVars['FLOCI_DEFAULT_AVAILABILITY_ZONE'] ?? FlociContainer.DEFAULT_AVAILABILITY_ZONE,
@@ -673,7 +673,7 @@ export class FlociContainer extends FlociBaseContainer {
       dedicatedNetworkName: this.dedicatedNetworkName,
       network,
       controlPlane,
-      tlsEnabled: this.tlsConfig.enabled,
+      tlsEnabled,
       hostPersistentPath: this.storageConfig?.hostPersistentPath,
       resourceNamespace: this.getResourceNamespace(),
     });
@@ -725,6 +725,7 @@ export class StartedFlociContainer extends StartedFlociBaseContainer {
       accountId: string;
       dedicatedNetworkName?: string;
       network?: StartedNetwork;
+      /** Whether the container started with `FLOCI_TLS_ENABLED=true`, from a TLS config or `withEnv`. */
       tlsEnabled: boolean;
       hostPersistentPath?: string;
       resourceNamespace?: string;
@@ -741,21 +742,24 @@ export class StartedFlociContainer extends StartedFlociBaseContainer {
   }
 
   getSecureEndpoint(): string {
-    if (!this.tlsEnabled) {
-      throw new Error('TLS is not enabled on this container. Use withTlsConfig(new TlsConfig(true)) before starting.');
-    }
+    this.requireTls();
     return `https://${this.container.getHost()}:${this.container.getMappedPort(FlociContainer.PORT)}`;
   }
 
   /**
    * The PEM certificate to trust for {@link getSecureEndpoint}, from `/_floci/tls-cert` (`/_floci/ca.pem`
-   * on images before 2.6.0). Fails at once, without asking the emulator, unless TLS was enabled.
+   * on images before 2.6.0). Fails at once, without asking the emulator, unless the container started
+   * with TLS enabled.
    */
   async getTlsCertificate(): Promise<string> {
+    this.requireTls();
+    return super.getTlsCertificate();
+  }
+
+  private requireTls(): void {
     if (!this.tlsEnabled) {
       throw new Error('TLS is not enabled on this container. Use withTlsConfig(new TlsConfig(true)) before starting.');
     }
-    return super.getTlsCertificate();
   }
 
   getRegion(): string { return this.region; }
