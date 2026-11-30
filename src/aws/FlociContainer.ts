@@ -1,7 +1,7 @@
 import fs from 'fs';
 import type { StartedNetwork, StartedTestContainer } from 'testcontainers';
-import { FlociBaseContainer, StartedFlociBaseContainer } from '../core';
-import type { BindMount, CloudDescriptor, ServiceConfig } from '../core';
+import { CONTROL_PLANE, FlociBaseContainer, StartedFlociBaseContainer } from '../core';
+import type { BindMount, CloudDescriptor, ControlPlane, ServiceConfig } from '../core';
 import {
   AcmConfig,
   ApiGatewayConfig,
@@ -70,8 +70,9 @@ export const AWS: CloudDescriptor = {
   defaultImage: DEFAULT_IMAGE,
   port: 4566,
   envPrefix: 'FLOCI_',
-  healthPath: '/_floci/health',
-  resetPath: '/_floci/state/reset',
+  ...CONTROL_PLANE,
+  // Images before 2.6.0 serve everything at the same paths, except the certificate.
+  legacyControlPlane: { ...CONTROL_PLANE, tlsCertPath: '/_floci/ca.pem' },
   logLevelEnv: 'QUARKUS_LOG_CATEGORY__IO_GITHUB_HECTORVENT__LEVEL',
   // Services that spawn sibling containers, mirroring requiresDockerSocket() in the Java module.
   socketServices: [
@@ -664,13 +665,14 @@ export class FlociContainer extends FlociBaseContainer {
   }
 
   async start(): Promise<StartedFlociContainer> {
-    const { container, network } = await this.startContainer();
+    const { container, network, controlPlane } = await this.startContainer();
     return new StartedFlociContainer(container, {
       region: this.envVars['FLOCI_DEFAULT_REGION'] ?? FlociContainer.DEFAULT_REGION,
       availabilityZone: this.envVars['FLOCI_DEFAULT_AVAILABILITY_ZONE'] ?? FlociContainer.DEFAULT_AVAILABILITY_ZONE,
       accountId: this.envVars['FLOCI_DEFAULT_ACCOUNT_ID'] ?? FlociContainer.DEFAULT_ACCOUNT_ID,
       dedicatedNetworkName: this.dedicatedNetworkName,
       network,
+      controlPlane,
       tlsEnabled: this.tlsConfig.enabled,
       hostPersistentPath: this.storageConfig?.hostPersistentPath,
       resourceNamespace: this.getResourceNamespace(),
@@ -726,9 +728,11 @@ export class StartedFlociContainer extends StartedFlociBaseContainer {
       tlsEnabled: boolean;
       hostPersistentPath?: string;
       resourceNamespace?: string;
+      /** What the readiness wait learnt about the image's control plane. */
+      controlPlane?: ControlPlane;
     },
   ) {
-    super(container, AWS, opts.network, opts.dedicatedNetworkName, opts.resourceNamespace);
+    super(container, AWS, opts.network, opts.dedicatedNetworkName, opts.resourceNamespace, opts.controlPlane);
     this.region = opts.region;
     this.availabilityZone = opts.availabilityZone;
     this.accountId = opts.accountId;
@@ -741,6 +745,17 @@ export class StartedFlociContainer extends StartedFlociBaseContainer {
       throw new Error('TLS is not enabled on this container. Use withTlsConfig(new TlsConfig(true)) before starting.');
     }
     return `https://${this.container.getHost()}:${this.container.getMappedPort(FlociContainer.PORT)}`;
+  }
+
+  /**
+   * The PEM certificate to trust for {@link getSecureEndpoint}, from `/_floci/tls-cert` (`/_floci/ca.pem`
+   * on images before 2.6.0). Fails at once, without asking the emulator, unless TLS was enabled.
+   */
+  async getTlsCertificate(): Promise<string> {
+    if (!this.tlsEnabled) {
+      throw new Error('TLS is not enabled on this container. Use withTlsConfig(new TlsConfig(true)) before starting.');
+    }
+    return super.getTlsCertificate();
   }
 
   getRegion(): string { return this.region; }

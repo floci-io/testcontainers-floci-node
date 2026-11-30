@@ -33,6 +33,30 @@ export interface HostSetting {
 export const NAMESPACE_LABEL = 'floci_namespace';
 
 /**
+ * The control-plane paths one emulator image serves. A path left out is not served.
+ */
+export interface ControlPlanePaths {
+  /** Answers 200 once the emulator is ready (503 with `status: DOWN` while it is unhealthy). */
+  readonly healthPath: string;
+  /** Hook-aware readiness (`completed.ready`). */
+  readonly initPath?: string;
+  /** Wipes all emulator state on POST; any 2xx is success. */
+  readonly resetPath?: string;
+  /** Serves the PEM certificate to trust for HTTPS, once TLS is enabled. */
+  readonly tlsCertPath?: string;
+}
+
+/**
+ * The control-plane contract every Floci emulator serves under `/_floci`: floci 2.6.0, floci-az 0.18.0, floci-gcp 0.14.0, floci-oci 0.7.0 and later.
+ */
+export const CONTROL_PLANE: ControlPlanePaths = {
+  healthPath: '/_floci/health',
+  initPath: '/_floci/init',
+  resetPath: '/_floci/state/reset',
+  tlsCertPath: '/_floci/tls-cert',
+};
+
+/**
  * The facts that tell one Floci emulator apart from another, as data. A cloud module
  * (AWS today; Azure, GCP and OCI later) is this descriptor plus its own service configs and
  * connection helpers.
@@ -46,10 +70,21 @@ export interface CloudDescriptor {
   readonly port: number;
   /** Prefix of every setting, e.g. `FLOCI_` or `FLOCI_AZ_`. */
   readonly envPrefix: string;
-  /** HTTP path that answers 200 once the emulator is ready. */
+  /** HTTP path that answers 200 once the emulator is ready; the contract's `/_floci/health`. */
   readonly healthPath: string;
-  /** HTTP path that wipes all emulator state on POST, if the cloud has one. */
+  /** HTTP path that wipes all emulator state on POST, if the cloud has one; the contract's `/_floci/state/reset`. */
   readonly resetPath?: string;
+  /** Hook-aware readiness path; the contract's `/_floci/init`. */
+  readonly initPath?: string;
+  /** HTTP path that serves the TLS certificate; the contract's `/_floci/tls-cert`. */
+  readonly tlsCertPath?: string;
+  /**
+   * The paths an image older than the `/_floci` contract serves instead, used only once that image
+   * answers 404 on a contract path. A path left out has no legacy equivalent.
+   * Temporary: delete it, and the fallback in `ControlPlane`, once no supported image predates
+   * the contract.
+   */
+  readonly legacyControlPlane?: ControlPlanePaths;
   /** Env var that sets the emulator's log level. */
   readonly logLevelEnv: string;
   /** Name of the per-service mock switch; `MOCK` when omitted (Azure uses `MOCKED`). */

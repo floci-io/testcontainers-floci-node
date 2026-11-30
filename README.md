@@ -409,7 +409,25 @@ every one of them after stopping Floci, found by the `floci_namespace` label tha
 ### Resetting state
 
 `await floci.reset()` wipes all emulator state (buckets, queues, tables, …) without restarting the container, which
-is handy when one container is shared across test files.
+is handy when one container is shared across test files. It works on every cloud, Azure included.
+
+### Control plane
+
+Every container talks to its emulator's control plane at the same paths, whatever the cloud:
+
+| Purpose | Path (every cloud) | Used by |
+|---|---|---|
+| Health / readiness | `GET /_floci/health` | `start()` waits for 200; a 503 (`status: DOWN`) means not ready yet |
+| Hook-aware readiness | `GET /_floci/init` (`completed.ready`) | not used yet; readiness stays on health |
+| State reset | `POST /_floci/state/reset` (any 2xx) | `reset()` |
+| TLS certificate | `GET /_floci/tls-cert` | `getTlsCertificate()` |
+
+These paths are served by floci 2.6.0, floci-az 0.18.0, floci-gcp 0.14.0, floci-oci 0.7.0 and later. Older images
+keep working: when `/_floci/health` (or, on AWS and Azure, another control path) answers 404, the container falls back
+to that image's older paths for the rest of its life: `/_floci-gcp/*` on GCP, `/_floci-oci/*` on OCI, `/_admin/reset`
+on Azure and `/_floci/ca.pem` for the AWS certificate. floci-oci before 0.7.0 serves no certificate, so
+`getTlsCertificate()` fails there. A health answer that names another cloud fails `start()` with a message such as
+`port 4566 answered as floci-az, expected floci (aws)`.
 
 ### DuckDB Configuration
 
@@ -580,6 +598,8 @@ const floci = await new FlociContainer('floci/floci:x.y.z')  // pin a specific t
 | `getSecretKey()` | Secret key (`"test"` by default) |
 | `getAccountId()` | AWS account ID |
 | `getMappedPort(port)` | Host port mapped from the given container port |
+| `getSecureEndpoint()` | `https://host:port`, once TLS is enabled |
+| `getTlsCertificate()` | Promise of the PEM certificate to trust for the HTTPS endpoint (TLS must be enabled) |
 
 ### Azure
 
@@ -616,6 +636,7 @@ const floci = await new FlociContainer('floci/floci:x.y.z')  // pin a specific t
 | `getPrivateKeyPem()` | A throwaway RSA private key in PEM, generated once per container unless set with `withPrivateKeyPem()` |
 | `getConfigFileContents(keyFile, profile?)` | Text of an OCI config file with one profile (`DEFAULT` unless named) whose `key_file` is `keyFile` |
 | `getHttpsEndpoint()` | `https://host:port`, served on the same port once TLS is enabled |
+| `getTlsCertificate()` | Promise of the PEM certificate to trust for the HTTPS endpoint (TLS must be enabled; floci-oci 0.7.0 or later) |
 
 ### Troubleshooting
 

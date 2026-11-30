@@ -1,7 +1,7 @@
 import crypto from 'crypto';
 import type { StartedNetwork, StartedTestContainer } from 'testcontainers';
-import { FlociBaseContainer, StartedFlociBaseContainer } from '../core';
-import type { CloudDescriptor } from '../core';
+import { CONTROL_PLANE, FlociBaseContainer, StartedFlociBaseContainer } from '../core';
+import type { CloudDescriptor, ControlPlane } from '../core';
 import {
   OciServiceConfig,
   FunctionsConfig,
@@ -26,8 +26,13 @@ export const OCI: CloudDescriptor = {
   defaultImage: DEFAULT_IMAGE,
   port: 4599,
   envPrefix: 'FLOCI_OCI_',
-  healthPath: '/_floci-oci/health',
-  resetPath: '/_floci-oci/state/reset',
+  ...CONTROL_PLANE,
+  // Images before 0.7.0 serve the control plane under /_floci-oci, and no TLS certificate.
+  legacyControlPlane: {
+    healthPath: '/_floci-oci/health',
+    initPath: '/_floci-oci/init',
+    resetPath: '/_floci-oci/state/reset',
+  },
   logLevelEnv: 'QUARKUS_LOG_CATEGORY__IO_FLOCI_OCI__LEVEL',
   // Services that spawn sibling containers.
   socketServices: [
@@ -181,10 +186,11 @@ export class FlociOciContainer extends FlociBaseContainer {
   getVaultConfig(): VaultConfig { return this.serviceConfig(VaultConfig); }
 
   async start(): Promise<StartedFlociOciContainer> {
-    const { container, network } = await this.startContainer();
+    const { container, network, controlPlane } = await this.startContainer();
     return new StartedFlociOciContainer(container, {
       dedicatedNetworkName: this.dedicatedNetworkName,
       network,
+      controlPlane,
       resourceNamespace: this.getResourceNamespace(),
       region: this.getRegion(),
       tenancyId: this.getTenancyId(),
@@ -222,13 +228,15 @@ export class StartedFlociOciContainer extends StartedFlociBaseContainer {
       dedicatedNetworkName?: string;
       network?: StartedNetwork;
       resourceNamespace?: string;
+      /** What the readiness wait learnt about the image's control plane. */
+      controlPlane?: ControlPlane;
       region?: string;
       tenancyId?: string;
       namespace?: string;
       privateKeyPem?: string;
     } = {},
   ) {
-    super(container, OCI, opts.network, opts.dedicatedNetworkName, opts.resourceNamespace);
+    super(container, OCI, opts.network, opts.dedicatedNetworkName, opts.resourceNamespace, opts.controlPlane);
     this.region = opts.region ?? FlociOciContainer.DEFAULT_REGION;
     this.tenancyId = opts.tenancyId ?? FlociOciContainer.DEFAULT_TENANCY_ID;
     this.namespace = opts.namespace ?? FlociOciContainer.DEFAULT_NAMESPACE;

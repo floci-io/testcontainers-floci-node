@@ -1,5 +1,4 @@
-import { readFileSync } from 'fs';
-import { join } from 'path';
+import { pinnedImages } from '../integration/images';
 import { GenericContainer, StartedTestContainer } from 'testcontainers';
 import {
   AZ,
@@ -45,7 +44,9 @@ describe('AZ descriptor', () => {
       port: 4577,
       envPrefix: 'FLOCI_AZ_',
       healthPath: '/_floci/health',
-      resetPath: '/_admin/reset',
+      initPath: '/_floci/init',
+      resetPath: '/_floci/state/reset',
+      tlsCertPath: '/_floci/tls-cert',
       logLevelEnv: 'QUARKUS_LOG_CATEGORY__IO_FLOCI_AZ__LEVEL',
       mockSetting: 'MOCKED',
     });
@@ -53,9 +54,9 @@ describe('AZ descriptor', () => {
     expect(resourceNamespaceEnv(AZ)).toBe('FLOCI_AZ_DOCKER_RESOURCE_NAMESPACE');
   });
 
-  it('pins its test image once, in .github/docker-images.txt', () => {
-    const pins = readFileSync(join(__dirname, '..', '..', '.github', 'docker-images.txt'), 'utf8');
-    expect(pins.split('\n').filter((line) => line.startsWith('floci/floci-az:'))).toHaveLength(1);
+  it('pins its test images once each, one contract and one pre-contract, in .github/docker-images.txt', () => {
+    const pins = pinnedImages().filter((pin) => pin.image.startsWith('floci/floci-az:'));
+    expect(pins.map((pin) => pin.set).sort()).toEqual(['contract', 'pre-contract']);
   });
 });
 
@@ -412,10 +413,11 @@ describe('StartedFlociAzContainer', () => {
     );
   });
 
-  it('resets state with POST /_admin/reset', async () => {
-    const fetch = jest.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status: 204 }));
+  it('resets state with POST /_floci/state/reset', async () => {
+    const fetch = jest.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('{"status":"OK"}'));
     await started().reset();
-    expect(fetch).toHaveBeenCalledWith('http://localhost:32768/_admin/reset', { method: 'POST' });
+    expect(fetch).toHaveBeenCalledWith('http://localhost:32768/_floci/state/reset', { method: 'POST' });
+    expect(fetch).toHaveBeenCalledTimes(1);
   });
 
   it('fetches the TLS certificate, and fails when TLS is off', async () => {

@@ -1,5 +1,5 @@
 import crypto from 'crypto';
-import { GenericContainer, Network, Wait, getContainerRuntimeClient } from 'testcontainers';
+import { GenericContainer, Network, getContainerRuntimeClient } from 'testcontainers';
 import type { ExecResult, StartedNetwork, StartedTestContainer, WaitStrategy } from 'testcontainers';
 import {
   CloudDescriptor,
@@ -11,6 +11,7 @@ import {
   serviceEnv,
   tlsEnabled,
 } from './CloudDescriptor';
+import { ControlPlane, ControlPlaneWait, productName } from './ControlPlane';
 
 export const DOCKER_SOCKET = '/var/run/docker.sock';
 
@@ -234,20 +235,28 @@ export abstract class FlociBaseContainer {
    * connections on the shared port a few hundred milliseconds before their HTTPS backend
    * listens, so a TLS handshake right after the plain-HTTP health check would be reset. The
    * HTTPS probe does not validate the certificate.
+   *
+   * The wait polls the contract's `/_floci/health` and records in `controlPlane` whether the image
+   * predates the contract (a 404 there), switching to the cloud's legacy health path if so.
    */
-  protected readinessWait(env: Readonly<Record<string, string>>): WaitStrategy {
-    const health = () => Wait.forHttp(this.descriptor.healthPath, this.descriptor.port).forStatusCode(200);
-    const wait = tlsEnabled(this.descriptor, env)
-      ? Wait.forAll([health(), health().usingTls().allowInsecure()])
-      : health();
-    return wait.withStartupTimeout(FlociBaseContainer.STARTUP_TIMEOUT_MS);
+  protected readinessWait(
+    env: Readonly<Record<string, string>>,
+    controlPlane: ControlPlane = new ControlPlane(this.descriptor),
+  ): WaitStrategy {
+    return new ControlPlaneWait(this.descriptor, controlPlane, tlsEnabled(this.descriptor, env))
+      .withStartupTimeout(FlociBaseContainer.STARTUP_TIMEOUT_MS);
   }
 
   /**
    * Start the emulator and wait until its health path answers 200, over HTTPS as well when TLS
-   * is enabled.
+   * is enabled. `controlPlane` holds what the wait learnt about the image's control plane; hand it
+   * to the started container.
    */
-  protected async startContainer(): Promise<{ container: StartedTestContainer; network?: StartedNetwork }> {
+  protected async startContainer(): Promise<{
+    container: StartedTestContainer;
+    network?: StartedNetwork;
+    controlPlane: ControlPlane;
+  }> {
     let network: StartedNetwork | undefined;
     if (this.dedicatedNetworkName) {
       const networkName = this.dedicatedNetworkName;
@@ -262,27 +271,35 @@ export abstract class FlociBaseContainer {
     bindMounts.push(...this.extraBindMounts());
 
     const env = await this.environmentAtStart();
+    const controlPlane = new ControlPlane(this.descriptor);
     let container = new GenericContainer(this.image)
       .withExposedPorts(...Array.from(this.exposedPorts))
       .withEnvironment(env)
       .withBindMounts(bindMounts)
-      .withWaitStrategy(this.readinessWait(env));
+      .withWaitStrategy(this.readinessWait(env, controlPlane));
     if (network) {
       container = container.withNetwork(network);
     }
-    return { container: await container.start(), network };
+    return { container: await container.start(), network, controlPlane };
   }
 }
 
-/** A running Floci emulator: endpoint, ports, exec, state reset and cleanup. */
+/** A running Floci emulator: endpoint, ports, exec, state reset, TLS certificate and cleanup. */
 export class StartedFlociBaseContainer {
+  /** The emulator's control plane: the `/_floci` contract, or an older image's legacy paths. */
+  protected readonly controlPlane: ControlPlane;
+
   constructor(
     protected readonly container: StartedTestContainer,
     protected readonly descriptor: CloudDescriptor,
     protected readonly network?: StartedNetwork,
     private readonly dedicatedNetworkName?: string,
     private readonly resourceNamespace?: string,
-  ) {}
+    controlPlane?: ControlPlane,
+  ) {
+    // Without what the readiness wait learnt, the first control call decides.
+    this.controlPlane = controlPlane ?? new ControlPlane(descriptor);
+  }
 
   /** Prefix of the sibling containers' names; their `floci_namespace` label holds it. */
   getResourceNamespace(): string | undefined {
@@ -306,15 +323,43 @@ export class StartedFlociBaseContainer {
     return this.container.exec(command);
   }
 
-  /** Wipe all emulator state (buckets, queues, tables, ...) without restarting. */
+  /**
+   * Wipe all emulator state (buckets, queues, tables, ...) without restarting. POSTs to
+   * `/_floci/state/reset`, or to the cloud's legacy reset path on an image older than the contract;
+   * any 2xx is success.
+   */
   async reset(): Promise<void> {
     if (!this.descriptor.resetPath) {
       throw new Error(`the ${this.descriptor.name} emulator has no state reset`);
     }
-    const res = await fetch(this.getEndpoint() + this.descriptor.resetPath, { method: 'POST' });
+    const res = await this.controlPlane.request(this.getEndpoint(), 'resetPath', { method: 'POST' });
+    if (!res) {
+      throw new Error(`this ${productName(this.descriptor.name)} image has no state reset`);
+    }
     if (!res.ok) {
       throw new Error(`state reset failed with HTTP ${res.status}`);
     }
+  }
+
+  /**
+   * The PEM certificate to trust for the emulator's HTTPS endpoint, from `/_floci/tls-cert` (or the
+   * cloud's legacy path on an image older than the contract). Fails unless TLS is enabled, and on an
+   * image that serves no certificate (floci-oci before 0.7.0).
+   */
+  async getTlsCertificate(): Promise<string> {
+    const res = await this.controlPlane.request(this.getEndpoint(), 'tlsCertPath');
+    if (!res) {
+      throw new Error(
+        this.controlPlane.getMode() === 'legacy'
+          ? `TLS certificate not available: this ${productName(this.descriptor.name)} image predates /_floci/tls-cert`
+          : `TLS certificate not available: the ${this.descriptor.name} emulator serves none`,
+      );
+    }
+    const body = await res.text();
+    if (res.status !== 200) {
+      throw new Error(`TLS certificate not available (HTTP ${res.status}): ${body}`);
+    }
+    return body;
   }
 
   /**
