@@ -30,8 +30,9 @@ describe('Floci GCP (integration)', () => {
   });
 
   it('starts and answers on its health path', async () => {
-    const res = await fetch(`${floci.getEndpoint()}/_floci-gcp/health`);
+    const res = await fetch(`${floci.getEndpoint()}/_floci/health`);
     expect(res.status).toBe(200);
+    expect(floci['controlPlane'].getMode()).toBe('contract');
     expect(floci.getMappedPort(FlociGcpContainer.PORT)).toBeGreaterThan(0);
     expect(floci.getProjectId()).toBe('floci-local');
   });

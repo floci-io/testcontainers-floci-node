@@ -28,6 +28,10 @@ describe('TLS secure endpoint (integration)', () => {
     expect(await firstRequest).toBe(200);
   });
 
+  it('hands out the certificate it serves HTTPS with', async () => {
+    expect(await floci.getTlsCertificate()).toContain('-----BEGIN CERTIFICATE-----');
+  });
+
   it('getSecureEndpoint() returns an https URL', () => {
     const endpoint = floci.getSecureEndpoint();
     expect(endpoint).toMatch(/^https:\/\//);

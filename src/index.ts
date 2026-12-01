@@ -60,8 +60,18 @@ export {
 } from './aws/config';
 
 // Shared core: the base every cloud module builds on.
-export type { BindMount, CloudDescriptor, HostSetting, ServiceSettingReader, SocketService } from './core';
+export type {
+  BindMount,
+  CloudDescriptor,
+  ControlPlaneMode,
+  ControlPlanePaths,
+  HostSetting,
+  ServiceSettingReader,
+  SocketService,
+} from './core';
 export {
+  CONTROL_PLANE,
+  ControlPlane,
   DOCKER_SOCKET,
   FlociBaseContainer,
   StartedFlociBaseContainer,

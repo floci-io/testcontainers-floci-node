@@ -1,6 +1,5 @@
 import { createPrivateKey } from 'crypto';
-import { readFileSync } from 'fs';
-import { join } from 'path';
+import { pinnedImages } from '../integration/images';
 import { GenericContainer, StartedTestContainer } from 'testcontainers';
 import {
   FlociBaseContainer,
@@ -39,8 +38,10 @@ describe('OCI descriptor', () => {
       defaultImage: 'floci/floci-oci:latest',
       port: 4599,
       envPrefix: 'FLOCI_OCI_',
-      healthPath: '/_floci-oci/health',
-      resetPath: '/_floci-oci/state/reset',
+      healthPath: '/_floci/health',
+      initPath: '/_floci/init',
+      resetPath: '/_floci/state/reset',
+      tlsCertPath: '/_floci/tls-cert',
       logLevelEnv: 'QUARKUS_LOG_CATEGORY__IO_FLOCI_OCI__LEVEL',
     });
     expect(OCI.mockSetting).toBeUndefined();
@@ -48,9 +49,9 @@ describe('OCI descriptor', () => {
     expect(resourceNamespaceEnv(OCI)).toBe('FLOCI_OCI_DOCKER_RESOURCE_NAMESPACE');
   });
 
-  it('pins its test image once, in .github/docker-images.txt', () => {
-    const pins = readFileSync(join(__dirname, '..', '..', '.github', 'docker-images.txt'), 'utf8');
-    expect(pins.split('\n').filter((line) => line.startsWith('floci/floci-oci:'))).toHaveLength(1);
+  it('pins its test images once each, one contract and one pre-contract, in .github/docker-images.txt', () => {
+    const pins = pinnedImages().filter((pin) => pin.image.startsWith('floci/floci-oci:'));
+    expect(pins.map((pin) => pin.set).sort()).toEqual(['contract', 'pre-contract']);
   });
 });
 
@@ -339,20 +340,16 @@ describe('StartedFlociOciContainer', () => {
     const probes = async (c: FlociOciContainer) => {
       wait.mockClear();
       await c.start();
-      const strategy = wait.mock.calls[0][0] as unknown as { waitStrategies?: unknown[] };
-      return (strategy.waitStrategies ?? [strategy]).map((p) => {
-        const probe = p as { protocol: string; path: string; port: number };
-        return `${probe.protocol}:${probe.port}${probe.path}`;
-      });
+      return (wait.mock.calls[0][0] as unknown as { probes(): string[] }).probes();
     };
-    expect(await probes(new FlociOciContainer())).toEqual(['http:4599/_floci-oci/health']);
+    expect(await probes(new FlociOciContainer())).toEqual(['http:4599/_floci/health']);
     expect(await probes(new FlociOciContainer().withTlsConfig(new oci.TlsConfig(true))))
-      .toEqual(['http:4599/_floci-oci/health', 'https:4599/_floci-oci/health']);
+      .toEqual(['http:4599/_floci/health', 'https:4599/_floci/health']);
   });
 
-  it('resets state with POST /_floci-oci/state/reset', async () => {
+  it('resets state with POST /_floci/state/reset', async () => {
     const fetch = jest.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('{"status":"OK"}'));
     await started().reset();
-    expect(fetch).toHaveBeenCalledWith('http://localhost:32768/_floci-oci/state/reset', { method: 'POST' });
+    expect(fetch).toHaveBeenCalledWith('http://localhost:32768/_floci/state/reset', { method: 'POST' });
   });
 });

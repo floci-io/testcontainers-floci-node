@@ -27,6 +27,7 @@
     "test": "jest",
     "test:unit": "jest --testPathPattern='tests/unit'",
     "test:integration": "NODE_OPTIONS=--experimental-vm-modules jest --testPathPattern='tests/integration'",
+    "test:integration:fallback": "NODE_OPTIONS=--experimental-vm-modules jest --testPathPattern='tests/integration/fallback'",
     "typecheck": "tsc --noEmit",
     "lint": "eslint src tests"
   },

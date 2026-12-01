@@ -1,5 +1,4 @@
-import { readFileSync } from 'fs';
-import { join } from 'path';
+import { pinnedImages } from '../integration/images';
 import { GenericContainer, StartedTestContainer } from 'testcontainers';
 import {
   FlociBaseContainer,
@@ -41,8 +40,10 @@ describe('GCP descriptor', () => {
       defaultImage: 'floci/floci-gcp:latest',
       port: 4588,
       envPrefix: 'FLOCI_GCP_',
-      healthPath: '/_floci-gcp/health',
-      resetPath: '/_floci-gcp/state/reset',
+      healthPath: '/_floci/health',
+      initPath: '/_floci/init',
+      resetPath: '/_floci/state/reset',
+      tlsCertPath: '/_floci/tls-cert',
       logLevelEnv: 'QUARKUS_LOG_CATEGORY__IO_FLOCI_GCP__LEVEL',
     });
     expect(GCP.mockSetting).toBeUndefined();
@@ -50,9 +51,9 @@ describe('GCP descriptor', () => {
     expect(resourceNamespaceEnv(GCP)).toBe('FLOCI_GCP_DOCKER_RESOURCE_NAMESPACE');
   });
 
-  it('pins its test image once, in .github/docker-images.txt', () => {
-    const pins = readFileSync(join(__dirname, '..', '..', '.github', 'docker-images.txt'), 'utf8');
-    expect(pins.split('\n').filter((line) => line.startsWith('floci/floci-gcp:'))).toHaveLength(1);
+  it('pins its test images once each, one contract and one pre-contract, in .github/docker-images.txt', () => {
+    const pins = pinnedImages().filter((pin) => pin.image.startsWith('floci/floci-gcp:'));
+    expect(pins.map((pin) => pin.set).sort()).toEqual(['contract', 'pre-contract']);
   });
 });
 
@@ -351,27 +352,23 @@ describe('StartedFlociGcpContainer', () => {
     const probes = async (c: FlociGcpContainer) => {
       wait.mockClear();
       await c.start();
-      const strategy = wait.mock.calls[0][0] as unknown as { waitStrategies?: unknown[] };
-      return (strategy.waitStrategies ?? [strategy]).map((p) => {
-        const probe = p as { protocol: string; path: string; port: number };
-        return `${probe.protocol}:${probe.port}${probe.path}`;
-      });
+      return (wait.mock.calls[0][0] as unknown as { probes(): string[] }).probes();
     };
-    expect(await probes(new FlociGcpContainer())).toEqual(['http:4588/_floci-gcp/health']);
+    expect(await probes(new FlociGcpContainer())).toEqual(['http:4588/_floci/health']);
     expect(await probes(new FlociGcpContainer().withTlsConfig(new gcp.TlsConfig(true))))
-      .toEqual(['http:4588/_floci-gcp/health', 'https:4588/_floci-gcp/health']);
+      .toEqual(['http:4588/_floci/health', 'https:4588/_floci/health']);
   });
 
-  it('resets state with POST /_floci-gcp/state/reset', async () => {
+  it('resets state with POST /_floci/state/reset', async () => {
     const fetch = jest.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('{"status":"OK"}'));
     await started().reset();
-    expect(fetch).toHaveBeenCalledWith('http://localhost:32768/_floci-gcp/state/reset', { method: 'POST' });
+    expect(fetch).toHaveBeenCalledWith('http://localhost:32768/_floci/state/reset', { method: 'POST' });
   });
 
   it('fetches the TLS certificate, and fails when TLS is off', async () => {
     const fetch = jest.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('-----BEGIN CERTIFICATE-----'));
     await expect(started().getTlsCertificate()).resolves.toBe('-----BEGIN CERTIFICATE-----');
-    expect(fetch).toHaveBeenCalledWith('http://localhost:32768/_floci-gcp/tls-cert');
+    expect(fetch).toHaveBeenCalledWith('http://localhost:32768/_floci/tls-cert');
     fetch.mockResolvedValue(new Response('TLS is not enabled', { status: 404 }));
     await expect(started().getTlsCertificate()).rejects.toThrow('TLS certificate not available (HTTP 404)');
   });

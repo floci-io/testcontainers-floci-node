@@ -1,6 +1,6 @@
 import type { StartedNetwork, StartedTestContainer } from 'testcontainers';
-import { FlociBaseContainer, StartedFlociBaseContainer } from '../core';
-import type { CloudDescriptor, ServiceSettingReader } from '../core';
+import { CONTROL_PLANE, FlociBaseContainer, StartedFlociBaseContainer } from '../core';
+import type { CloudDescriptor, ControlPlane, ServiceSettingReader } from '../core';
 import {
   AzServiceConfig,
   AciConfig,
@@ -37,7 +37,6 @@ import {
 import { TlsConfig } from './config/TlsConfig';
 
 const DEFAULT_IMAGE = 'floci/floci-az:latest';
-const TLS_CERT_PATH = '/_floci/tls-cert';
 
 /** Cosmos DB spawns a container only for these engines, and never while startup is `disabled`. */
 const cosmosSpawnsContainers = (setting: ServiceSettingReader): boolean =>
@@ -66,8 +65,9 @@ export const AZ: CloudDescriptor = {
   defaultImage: DEFAULT_IMAGE,
   port: 4577,
   envPrefix: 'FLOCI_AZ_',
-  healthPath: '/_floci/health',
-  resetPath: '/_admin/reset',
+  ...CONTROL_PLANE,
+  // Images before 0.18.0: health and certificate at the same paths, reset at /_admin (204), no init.
+  legacyControlPlane: { healthPath: '/_floci/health', resetPath: '/_admin/reset', tlsCertPath: '/_floci/tls-cert' },
   logLevelEnv: 'QUARKUS_LOG_CATEGORY__IO_FLOCI_AZ__LEVEL',
   mockSetting: 'MOCKED',
   // Services that spawn sibling containers, mirroring requiresDockerSocket() in the Java module.
@@ -292,10 +292,11 @@ export class FlociAzContainer extends FlociBaseContainer {
   getVmConfig(): VmConfig { return this.serviceConfig(VmConfig); }
 
   async start(): Promise<StartedFlociAzContainer> {
-    const { container, network } = await this.startContainer();
+    const { container, network, controlPlane } = await this.startContainer();
     return new StartedFlociAzContainer(container, {
       dedicatedNetworkName: this.dedicatedNetworkName,
       network,
+      controlPlane,
       resourceNamespace: this.getResourceNamespace(),
     });
   }
@@ -320,24 +321,20 @@ export class FlociAzContainer extends FlociBaseContainer {
 export class StartedFlociAzContainer extends StartedFlociBaseContainer {
   constructor(
     container: StartedTestContainer,
-    opts: { dedicatedNetworkName?: string; network?: StartedNetwork; resourceNamespace?: string } = {},
+    opts: {
+      dedicatedNetworkName?: string;
+      network?: StartedNetwork;
+      resourceNamespace?: string;
+      /** What the readiness wait learnt about the image's control plane. */
+      controlPlane?: ControlPlane;
+    } = {},
   ) {
-    super(container, AZ, opts.network, opts.dedicatedNetworkName, opts.resourceNamespace);
+    super(container, AZ, opts.network, opts.dedicatedNetworkName, opts.resourceNamespace, opts.controlPlane);
   }
 
   /** `https://host:port` on the emulator port, which serves HTTPS too once TLS is enabled. */
   getHttpsEndpoint(): string {
     return `https://${this.container.getHost()}:${this.container.getMappedPort(FlociAzContainer.PORT)}`;
-  }
-
-  /** The PEM certificate to trust for {@link getHttpsEndpoint}; fails unless TLS is enabled. */
-  async getTlsCertificate(): Promise<string> {
-    const res = await fetch(this.getEndpoint() + TLS_CERT_PATH);
-    const body = await res.text();
-    if (res.status !== 200) {
-      throw new Error(`TLS certificate not available (HTTP ${res.status}): ${body}`);
-    }
-    return body;
   }
 
   /** The emulator's only subscription; it is fixed and has no setting. */

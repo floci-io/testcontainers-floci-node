@@ -52,8 +52,9 @@ The module follows a simple layered design:
 
 | File | Purpose |
 |------|---------|
-| `src/core/CloudDescriptor.ts` | `CloudDescriptor`: one emulator's facts as data (image, port, env prefix, health/reset paths, socket services) |
-| `src/core/FlociBaseContainer.ts` | Cloud-independent container and started container: env/ports, readiness, socket detection, network, namespace, log level, reset |
+| `src/core/CloudDescriptor.ts` | `CloudDescriptor`: one emulator's facts as data (image, port, env prefix, control-plane paths and their legacy fallback, socket services); `CONTROL_PLANE`, the `/_floci` paths |
+| `src/core/ControlPlane.ts` | `ControlPlane` (contract or legacy, decided once per container) and `ControlPlaneWait`, the readiness wait |
+| `src/core/FlociBaseContainer.ts` | Cloud-independent container and started container: env/ports, readiness, socket detection, network, namespace, log level, reset, TLS certificate |
 | `src/aws/FlociContainer.ts` | The `AWS` descriptor, `FlociContainer` and `StartedFlociContainer` built on the core |
 | `src/aws/config/services.ts` | All AWS service config classes |
 | `src/aws/config/index.ts` | AWS config barrel exports |
@@ -83,11 +84,34 @@ Config classes translate typed parameters into `FLOCI_*` environment variables.
 
 ### Readiness
 
-`FlociBaseContainer.readinessWait()` waits for the descriptor's health path over plain HTTP and, when
+`FlociBaseContainer.readinessWait()` returns a `ControlPlaneWait`, which waits for the health path over plain HTTP and, when
 `<envPrefix>TLS_ENABLED` is `true` in the final environment (`tlsEnabled()`), over HTTPS on the same port too, with
 the certificate unchecked. All the emulators accept connections on the shared port a few hundred milliseconds before
 the HTTPS backend listens, so without the second probe the first TLS handshake after `start()` can be reset. It is
 decided from the env, not from a `TlsConfig`, so it covers every cloud and raw `withEnv` settings.
+
+### Control plane
+
+Every cloud calls the same contract: `GET /_floci/health`, `GET /_floci/init`, `POST /_floci/state/reset` (any 2xx)
+and `GET /_floci/tls-cert` (`CONTROL_PLANE`, spread into each descriptor). Each descriptor's `legacyControlPlane`
+holds what an image older than the contract serves instead: aws `/_floci/ca.pem` for the certificate; az
+`/_admin/reset` (204) and no init; gcp `/_floci-gcp/*`; oci `/_floci-oci/*` and no certificate.
+
+- `ControlPlane` decides once per container and keeps it. A 404 on `/_floci/health` in the readiness wait means
+  pre-contract: the wait switches to the legacy health path and keeps polling it (a 404 there just means not ready).
+  Any other answer (200, 503 `DOWN`, 401) means contract; a connection error decides nothing. A 503 whose JSON has no
+  `status` of `UP` or `DOWN` (an older floci-gcp with Cloud Storage disabled answers a Google error there) settles
+  nothing: on gcp and oci the wait checks the legacy health path and switches to legacy if it answers non-404; on
+  aws and az it keeps waiting.
+- AWS `getTlsCertificate()` fails with "TLS is not enabled" without a request unless the container enabled TLS
+  (as in Java), so a `/_floci/tls-cert` 404 only falls back to `/_floci/ca.pem` while TLS is on.
+- aws and az kept their health path, so health cannot tell them apart: there the first control call whose path moved
+  decides (a contract 404 followed by a legacy non-404 means legacy; a contract non-404 means contract).
+- A health answer whose `cloud` differs from the descriptor's `name` fails the wait at once
+  (`port 4566 answered as floci-az, expected floci (aws)`).
+- The started container gets the wait's `ControlPlane`; built without one, its first control call decides.
+- Removing the fallback later: delete `legacyControlPlane` from the four descriptors and the legacy branches in
+  `ControlPlane.ts`.
 
 ### Azure (`src/az`)
 
@@ -135,13 +159,14 @@ decided from the env, not from a `TlsConfig`, so it covers every cloud and raw `
   dependency for this.
 - `getConfigFileContents(keyFile, profile)` returns the text only; the caller writes the files. An OCI config file
   cannot carry an endpoint.
-- Do not set `FLOCI_OCI_AUTH_REQUIRE_SIGNATURE=true`: in floci-oci 0.4.2 it also answers 401 on `/health`,
+- Do not set `FLOCI_OCI_AUTH_REQUIRE_SIGNATURE=true` by default: in floci-oci 0.4.2 it also answers 401 on `/health`,
   `/_floci-oci/health` and `/_floci-oci/state/reset` (its exemption compares the path without the leading slash), so
-  the container never becomes ready and `reset()` fails. The integration test proves the signature is well formed
-  through tenancy isolation instead, and records the bug as an `it.failing` test.
-- The emulator has no endpoint that serves its TLS certificate, so there is no `getTlsCertificate()` here. TLS
-  itself works at 0.4.2 (`tests/integration/oci-tls.test.ts`); the certificate is self-signed, at
-  `/app/data/tls/floci-selfsigned.crt` in the container.
+  the container never becomes ready and `reset()` fails. From 0.7.0, `/_floci/health` answers 200 with signatures
+  required (`tests/integration/oci.test.ts` checks it). The integration test proves the signature is well formed
+  through tenancy isolation instead.
+- `getTlsCertificate()` (shared with every cloud) reads `/_floci/tls-cert`, served from floci-oci 0.7.0. Older images
+  have no endpoint for it, so on them it fails with "this floci-oci image predates /_floci/tls-cert"; their
+  certificate is self-signed, at `/app/data/tls/floci-selfsigned.crt` in the container.
 - The integration test uses `oci-common` and `oci-objectstorage` (dev dependencies), through both the config file
   and the in-memory provider.
 
@@ -175,10 +200,15 @@ npm run build             # Compile TypeScript
 npm run typecheck         # Type-check without emitting
 npm run test              # Run all tests
 npm run test:unit         # Unit tests only (no Docker needed)
-npm run test:integration  # Integration tests (requires Docker)
+npm run test:integration  # Integration tests (requires Docker), fallback test included
+npm run test:integration:fallback  # Only the legacy fallback test, on the pre-contract images
 ```
 
 Integration tests require `NODE_OPTIONS=--experimental-vm-modules` (already configured in the `test:integration` script).
+
+`.github/docker-images.txt` pins two image sets, each tag once: `# [contract]`, the first releases
+serving `/_floci`, which the suite runs on, and `# [pre-contract]`, older releases that only
+`tests/integration/fallback.test.ts` runs on. `tests/integration/images.ts` reads both; CI runs each set in its own job.
 
 ---
 

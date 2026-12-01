@@ -62,8 +62,9 @@ describe('Floci OCI (integration)', () => {
   });
 
   it('starts and answers on its health path', async () => {
-    const res = await fetch(`${floci.getEndpoint()}/_floci-oci/health`);
+    const res = await fetch(`${floci.getEndpoint()}/_floci/health`);
     expect(res.status).toBe(200);
+    expect(floci['controlPlane'].getMode()).toBe('contract');
     expect(floci.getMappedPort(FlociOciContainer.PORT)).toBeGreaterThan(0);
   });
 
@@ -104,10 +105,10 @@ describe('Floci OCI (integration)', () => {
       (await c.listBuckets({ namespaceName: ns, compartmentId })).items.map((b) => b.name);
     expect(await names(mine, namespaceName, floci.getTenancyId())).toContain('tc-tenancy');
 
-    // Each tenancy has its own namespace, and the emulator answers 404 for anyone else's.
+    // Each tenancy has its own namespace, and the emulator answers 404 for anyone else's compartment.
     const otherNamespace = (await other.getNamespace({})).value;
     expect(otherNamespace).not.toEqual(namespaceName);
-    expect(await names(other, otherNamespace, floci.getTenancyId())).toEqual([]);
+    await expect(names(other, otherNamespace, floci.getTenancyId())).rejects.toMatchObject({ statusCode: 404 });
     expect(await names(other, otherNamespace, 'ocid1.tenancy.oc1..flociothertenancy')).toEqual([]);
   });
 
@@ -124,18 +125,16 @@ describe('Floci OCI (integration)', () => {
     await inMemory.createBucket({ namespaceName, createBucketDetails: { name: 'after-reset', compartmentId } });
   });
 
-  // Known bug in floci-oci 0.4.2: with signatures required it also answers 401 on the paths it
-  // documents as exempt (/health, /_floci-oci/...), so a FlociOciContainer set up that way never
-  // becomes ready and reset() fails. Not worked around in the library; when the emulator is fixed
-  // this test starts passing, which fails the run and says to remove the marker.
-  it.failing('answers its health path while signatures are required', async () => {
+  // floci-oci 0.4.2 answered 401 on its exempt paths while signatures were required, so a
+  // FlociOciContainer set up that way never became ready; the contract health path is exempt.
+  it('answers its health path while signatures are required', async () => {
     const raw = await new GenericContainer(OCI_TEST_IMAGE)
       .withExposedPorts(FlociOciContainer.PORT)
       .withEnvironment({ FLOCI_OCI_AUTH_REQUIRE_SIGNATURE: 'true', FLOCI_OCI_TLS_HTTPS_PORT: '0' })
       .withWaitStrategy(Wait.forLogMessage(/Listening on/))
       .start();
     try {
-      const res = await fetch(`http://${raw.getHost()}:${raw.getMappedPort(FlociOciContainer.PORT)}/_floci-oci/health`);
+      const res = await fetch(`http://${raw.getHost()}:${raw.getMappedPort(FlociOciContainer.PORT)}/_floci/health`);
       expect(res.status).toBe(200);
     } finally {
       await raw.stop();

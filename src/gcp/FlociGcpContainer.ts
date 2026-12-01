@@ -1,6 +1,6 @@
 import type { StartedNetwork, StartedTestContainer } from 'testcontainers';
-import { FlociBaseContainer, StartedFlociBaseContainer } from '../core';
-import type { CloudDescriptor } from '../core';
+import { CONTROL_PLANE, FlociBaseContainer, StartedFlociBaseContainer } from '../core';
+import type { CloudDescriptor, ControlPlane } from '../core';
 import {
   GcpServiceConfig,
   BigQueryConfig,
@@ -31,7 +31,6 @@ import {
 import { TlsConfig } from './config/TlsConfig';
 
 const DEFAULT_IMAGE = 'floci/floci-gcp:latest';
-const TLS_CERT_PATH = '/_floci-gcp/tls-cert';
 const PROJECT_ID_ENV = 'FLOCI_GCP_DEFAULT_PROJECT_ID';
 
 /** The GCP emulator (`floci/floci-gcp`) as data, for the shared core. */
@@ -40,8 +39,14 @@ export const GCP: CloudDescriptor = {
   defaultImage: DEFAULT_IMAGE,
   port: 4588,
   envPrefix: 'FLOCI_GCP_',
-  healthPath: '/_floci-gcp/health',
-  resetPath: '/_floci-gcp/state/reset',
+  ...CONTROL_PLANE,
+  // Images before 0.14.0 serve the control plane under /_floci-gcp.
+  legacyControlPlane: {
+    healthPath: '/_floci-gcp/health',
+    initPath: '/_floci-gcp/init',
+    resetPath: '/_floci-gcp/state/reset',
+    tlsCertPath: '/_floci-gcp/tls-cert',
+  },
   logLevelEnv: 'QUARKUS_LOG_CATEGORY__IO_FLOCI_GCP__LEVEL',
   // Services that spawn sibling containers. Cloud Functions is not one: it is control plane only.
   socketServices: [
@@ -230,10 +235,11 @@ export class FlociGcpContainer extends FlociBaseContainer {
   getStsConfig(): StsConfig { return this.serviceConfig(StsConfig); }
 
   async start(): Promise<StartedFlociGcpContainer> {
-    const { container, network } = await this.startContainer();
+    const { container, network, controlPlane } = await this.startContainer();
     return new StartedFlociGcpContainer(container, {
       dedicatedNetworkName: this.dedicatedNetworkName,
       network,
+      controlPlane,
       resourceNamespace: this.getResourceNamespace(),
       projectId: this.getProjectId(),
     });
@@ -265,26 +271,18 @@ export class StartedFlociGcpContainer extends StartedFlociBaseContainer {
       dedicatedNetworkName?: string;
       network?: StartedNetwork;
       resourceNamespace?: string;
+      /** What the readiness wait learnt about the image's control plane. */
+      controlPlane?: ControlPlane;
       projectId?: string;
     } = {},
   ) {
-    super(container, GCP, opts.network, opts.dedicatedNetworkName, opts.resourceNamespace);
+    super(container, GCP, opts.network, opts.dedicatedNetworkName, opts.resourceNamespace, opts.controlPlane);
     this.projectId = opts.projectId ?? FlociGcpContainer.DEFAULT_PROJECT_ID;
   }
 
   /** `https://host:port` on the emulator port, which serves HTTPS too once TLS is enabled. */
   getHttpsEndpoint(): string {
     return `https://${this.getHostAndPort()}`;
-  }
-
-  /** The PEM certificate to trust for {@link getHttpsEndpoint}; fails unless TLS is enabled. */
-  async getTlsCertificate(): Promise<string> {
-    const res = await fetch(this.getEndpoint() + TLS_CERT_PATH);
-    const body = await res.text();
-    if (res.status !== 200) {
-      throw new Error(`TLS certificate not available (HTTP ${res.status}): ${body}`);
-    }
-    return body;
   }
 
   /** The emulator's default project. */
