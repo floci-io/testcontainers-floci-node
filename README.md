@@ -190,11 +190,13 @@ await floci.stop();
 import { PubSub } from '@google-cloud/pubsub';
 import { Storage } from '@google-cloud/storage';
 import { FlociGcpContainer } from '@floci/testcontainers';
+import { PassThroughClient } from 'google-auth-library';
 
 const floci = await new FlociGcpContainer().start();
 Object.assign(process.env, floci.getEmulatorEnv()); // before creating any client
 
-const storage = new Storage({ projectId: floci.getProjectId() });
+// @google-cloud/storage 9+ authenticates even against an emulator: pass an auth client that sends no credentials.
+const storage = new Storage({ projectId: floci.getProjectId(), authClient: new PassThroughClient() });
 await storage.createBucket('my-bucket');
 
 const pubsub = new PubSub({ projectId: floci.getProjectId() });

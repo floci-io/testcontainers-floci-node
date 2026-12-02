@@ -1,10 +1,14 @@
 import { PubSub, type Subscription } from '@google-cloud/pubsub';
 import { Storage } from '@google-cloud/storage';
+import { PassThroughClient } from 'google-auth-library';
 import { FlociGcpContainer, StartedFlociGcpContainer } from '../../src';
 import { GCP_TEST_IMAGE } from './images';
 
 describe('Floci GCP (integration)', () => {
   let floci: StartedFlociGcpContainer;
+  // Since @google-cloud/storage 9, STORAGE_EMULATOR_HOST no longer skips authentication, so the
+  // client needs an auth client that sends no credentials.
+  const newStorage = () => new Storage({ projectId: floci.getProjectId(), authClient: new PassThroughClient() });
   const savedEnv: Record<string, string | undefined> = {};
 
   beforeAll(async () => {
@@ -38,7 +42,7 @@ describe('Floci GCP (integration)', () => {
   });
 
   it('round-trips an object with the Cloud Storage SDK', async () => {
-    const storage = new Storage({ projectId: floci.getProjectId() });
+    const storage = newStorage();
     const [bucket] = await storage.createBucket('tc-objects');
     await bucket.file('hello.txt').save('hello floci', { resumable: false });
 
@@ -75,7 +79,7 @@ describe('Floci GCP (integration)', () => {
   });
 
   it('wipes state on reset() and keeps serving requests', async () => {
-    const storage = new Storage({ projectId: floci.getProjectId() });
+    const storage = newStorage();
     await storage.createBucket('before-reset');
 
     await floci.reset();
