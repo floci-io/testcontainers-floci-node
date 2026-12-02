@@ -66,7 +66,7 @@
     "jest": "^30.5.2",
     "oci-common": "^2.142.2",
     "oci-objectstorage": "^2.142.2",
-    "testcontainers": "^10.0.0",
+    "testcontainers": "^12.2.2",
     "ts-jest": "^29.4.15",
     "typescript": "^6.0.3"
   },
