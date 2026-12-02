@@ -23,6 +23,13 @@ updates:
           - "ts-jest"
           - "@types/*"
           - "typescript"
+    ignore:
+      # ts-jest declares typescript ">=4.3 <7"; lift this once ts-jest supports TypeScript 7.
+      - dependency-name: "typescript"
+        versions: [">=7"]
+      # @types/node follows the oldest Node line we test on, not the newest.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: github-actions
     directory: /
