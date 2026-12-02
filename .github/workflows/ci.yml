@@ -87,7 +87,7 @@ jobs:
         run: |
           npm ci
           npm i --no-save testcontainers@^12
-          npm ls testcontainers
+          node -p "'node ' + process.version + ', testcontainers ' + require('testcontainers/package.json').version"
 
       - name: Pull pinned contract images
         run: awk '/^# \[/ { s = $0 } s == "# [contract]" && !/^[[:space:]]*(#|$)/' .github/docker-images.txt | xargs -n1 docker pull
