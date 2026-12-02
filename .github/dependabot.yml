@@ -30,6 +30,11 @@ updates:
       # @types/node follows the oldest Node line we test on, not the newest.
       - dependency-name: "@types/node"
         update-types: ["version-update:semver-major"]
+      # testcontainers stays on 10, the oldest major of the peer range, so the suite still runs on
+      # Node 18 and 20 (12 needs Node >= 22.22). CI's "testcontainers 12" job installs 12 over it on
+      # Node 22. Lift this when the oldest tested Node is 22.
+      - dependency-name: "testcontainers"
+        versions: [">=11"]
 
   - package-ecosystem: github-actions
     directory: /

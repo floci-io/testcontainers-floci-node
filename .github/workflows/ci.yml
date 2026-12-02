@@ -69,6 +69,35 @@ jobs:
       - name: Run integration tests
         run: npm run test:integration -- --testPathIgnorePatterns=tests/integration/fallback
 
+  # The devDependency stays on testcontainers 10 so the suite keeps running on Node 18 and 20, but the
+  # peer range also allows 12, which needs Node >= 22.22. This job checks that pairing.
+  test-testcontainers-12:
+    name: Unit + integration tests (Node 22, testcontainers 12)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "^22.22"
+          cache: npm
+
+      - name: Install dependencies, then testcontainers 12 over them
+        run: |
+          npm ci
+          npm i --no-save testcontainers@^12
+          node -p "'node ' + process.version + ', testcontainers ' + require('testcontainers/package.json').version"
+
+      - name: Pull pinned contract images
+        run: awk '/^# \[/ { s = $0 } s == "# [contract]" && !/^[[:space:]]*(#|$)/' .github/docker-images.txt | xargs -n1 docker pull
+
+      - name: Run unit tests
+        run: npm run test:unit
+
+      - name: Run integration tests
+        run: npm run test:integration -- --testPathIgnorePatterns=tests/integration/fallback
+
   test-integration-fallback:
     name: Integration tests (pre-contract images, legacy fallback)
     runs-on: ubuntu-latest
