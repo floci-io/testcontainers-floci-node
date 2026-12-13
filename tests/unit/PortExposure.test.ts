@@ -17,7 +17,7 @@ describe('FlociContainer exposed ports', () => {
     const exposed = jest.spyOn(GenericContainer.prototype, 'withExposedPorts');
     jest.spyOn(GenericContainer.prototype, 'start').mockResolvedValue({} as StartedTestContainer);
     await container.start();
-    return new Set(exposed.mock.calls[0]);
+    return new Set(exposed.mock.calls[0].map((p) => (typeof p === 'number' ? p : p.container)));
   };
 
   afterEach(() => jest.restoreAllMocks());
@@ -69,5 +69,30 @@ describe('FlociContainer exposed ports', () => {
       .withElbV2Config(new ElbV2Config(true, false, [80, 443]))
       .withLambdaConfig(new LambdaConfig(true, 128, 3, false, false, 9200, 2, true));
     expect(await startedPorts(container)).toEqual(new Set([4566, 9169, 80, 443, 9200, 9201]));
+  });
+});
+
+describe('FlociContainer base URL port binding', () => {
+  afterEach(() => jest.restoreAllMocks());
+
+  it('binds the gateway port and advertises FLOCI_BASE_URL for the same host port', async () => {
+    const exposed = jest.spyOn(GenericContainer.prototype, 'withExposedPorts');
+    const envs = jest.spyOn(GenericContainer.prototype, 'withEnvironment');
+    jest.spyOn(GenericContainer.prototype, 'start').mockResolvedValue({} as StartedTestContainer);
+    await new FlociContainer().start();
+    const binding = exposed.mock.calls[0].find((p) => typeof p === 'object');
+    expect(binding).toEqual({ container: 4566, host: expect.any(Number) });
+    const host = (binding as { host: number }).host;
+    expect(host).toBeGreaterThan(0);
+    expect(envs.mock.calls[0][0].FLOCI_BASE_URL).toBe(`http://localhost:${host}`);
+  });
+
+  it('does not inject FLOCI_BASE_URL when the caller already set it', async () => {
+    const exposed = jest.spyOn(GenericContainer.prototype, 'withExposedPorts');
+    const envs = jest.spyOn(GenericContainer.prototype, 'withEnvironment');
+    jest.spyOn(GenericContainer.prototype, 'start').mockResolvedValue({} as StartedTestContainer);
+    await new FlociContainer().withEnv('FLOCI_BASE_URL', 'http://custom:4500').start();
+    expect(exposed.mock.calls[0]).toEqual([4566]);
+    expect(envs.mock.calls[0][0].FLOCI_BASE_URL).toBe('http://custom:4500');
   });
 });

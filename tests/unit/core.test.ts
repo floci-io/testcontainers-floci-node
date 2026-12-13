@@ -15,7 +15,9 @@ import {
   OpenSearchConfig,
   RdsConfig,
   S3Config,
+  baseUrlFor,
   dockerSocketRequired,
+  shouldSetBaseUrl,
 } from '../../src';
 import * as services from '../../src/config/services';
 import * as awsServices from '../../src/aws/config/services';
@@ -68,7 +70,10 @@ describe('Docker socket detection', () => {
   });
 
   it.each(AWS.socketServices.map((s) => s.token))('needs it for %s', (token) => {
-    const env = { [`FLOCI_SERVICES_${token}_ENABLED`]: 'true' };
+    const env: Record<string, string> = { [`FLOCI_SERVICES_${token}_ENABLED`]: 'true' };
+    if (token === 'EMR' || token === 'EMRSERVERLESS') {
+      env[`FLOCI_SERVICES_${token}_RUNNER_MODE`] = 'docker';
+    }
     expect(dockerSocketRequired({ ...AWS, socketServices: AWS.socketServices.filter((s) => s.token === token) }, env)).toBe(true);
   });
 
@@ -156,5 +161,54 @@ describe('RDS endpoint host', () => {
   it('keeps a host set deliberately with withEnv', async () => {
     const c = new FlociContainer().withEnv(key, 'db.internal').withRdsConfig(new RdsConfig());
     expect((await envAtStart(c))[key]).toBe('db.internal');
+  });
+});
+
+describe('EMR docker runner socket gating', () => {
+  const only = (token: string) => ({ ...AWS, socketServices: AWS.socketServices.filter((s) => s.token === token) });
+
+  it.each(['docker', 'DOCKER', 'container'])('needs the socket for EMR runner mode %s', (mode) => {
+    expect(dockerSocketRequired(only('EMR'), { FLOCI_SERVICES_EMR_RUNNER_MODE: mode })).toBe(true);
+  });
+
+  it.each(['immediate', 'IMMEDIATE', ''])('does not need the socket for EMR runner mode %j', (mode) => {
+    expect(dockerSocketRequired(only('EMR'), { FLOCI_SERVICES_EMR_RUNNER_MODE: mode })).toBe(false);
+  });
+
+  it('does not need the socket when the runner mode is unset', () => {
+    expect(dockerSocketRequired(only('EMR'), {})).toBe(false);
+  });
+
+  it('does not need the socket when EMR is disabled, even in docker mode', () => {
+    expect(
+      dockerSocketRequired(only('EMR'), {
+        FLOCI_SERVICES_EMR_ENABLED: 'false',
+        FLOCI_SERVICES_EMR_RUNNER_MODE: 'docker',
+      }),
+    ).toBe(false);
+  });
+
+  it('needs the socket for EMR Serverless in docker mode only', () => {
+    expect(dockerSocketRequired(only('EMRSERVERLESS'), { FLOCI_SERVICES_EMRSERVERLESS_RUNNER_MODE: 'docker' })).toBe(true);
+    expect(dockerSocketRequired(only('EMRSERVERLESS'), { FLOCI_SERVICES_EMRSERVERLESS_RUNNER_MODE: 'immediate' })).toBe(false);
+  });
+});
+
+describe('base URL injection', () => {
+  it('sets the AWS base URL from the picked port', () => {
+    expect(shouldSetBaseUrl(AWS, {})).toBe(true);
+    expect(baseUrlFor(AWS, {}, 32768)).toBe('http://localhost:32768');
+  });
+
+  it('uses https when TLS is enabled', () => {
+    expect(baseUrlFor(AWS, { FLOCI_TLS_ENABLED: 'true' }, 32768)).toBe('https://localhost:32768');
+  });
+
+  it('opts out when the base URL is already set', () => {
+    expect(shouldSetBaseUrl(AWS, { FLOCI_BASE_URL: 'http://custom:4500' })).toBe(false);
+  });
+
+  it('opts out when the hostname is already set', () => {
+    expect(shouldSetBaseUrl(AWS, { FLOCI_HOSTNAME: 'custom.local' })).toBe(false);
   });
 });

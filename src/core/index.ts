@@ -1,7 +1,9 @@
 export type { CloudDescriptor, ControlPlanePaths, HostSetting, ServiceSettingReader, SocketService } from './CloudDescriptor';
 export {
   CONTROL_PLANE,
+  baseUrlFor,
   dockerSocketRequired,
+  shouldSetBaseUrl,
   networkEnv,
   resourceNamespaceEnv,
   serviceEnv,

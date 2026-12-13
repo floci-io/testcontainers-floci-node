@@ -1,14 +1,17 @@
 import crypto from 'crypto';
+import { createServer } from 'net';
 import { GenericContainer, Network, getContainerRuntimeClient } from 'testcontainers';
 import type { ExecResult, StartedNetwork, StartedTestContainer, WaitStrategy } from 'testcontainers';
 import {
   CloudDescriptor,
   NAMESPACE_LABEL,
+  baseUrlFor,
   dockerSocketRequired,
   networkEnv,
   resourceNamespaceEnv,
   serviceEnabled,
   serviceEnv,
+  shouldSetBaseUrl,
   tlsEnabled,
 } from './CloudDescriptor';
 import { ControlPlane, ControlPlaneWait, productName } from './ControlPlane';
@@ -38,6 +41,18 @@ export interface BindMount {
   mode: 'rw' | 'ro';
 }
 
+/** A currently-free TCP port on this host, for binding the emulator's edge port before start. */
+function pickFreePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const server = createServer();
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', () => {
+      const address = server.address();
+      server.close(() => resolve(typeof address === 'object' && address !== null ? address.port : 0));
+    });
+  });
+}
+
 /** The env vars a config writes, without touching a container. */
 function envOf(cfg: ServiceConfig): Record<string, string> {
   const env: Record<string, string> = {};
@@ -58,6 +73,7 @@ export abstract class FlociBaseContainer {
   protected readonly image: string;
   protected readonly envVars: Record<string, string> = {};
   private readonly exposedPorts: Set<number>;
+  private pickedHostPort?: number;
   private readonly manualExposedPorts: Set<number> = new Set();
   private readonly configuredPortServices: Map<string, ServiceConfig> = new Map();
   /** `undefined`: detect from the env at start; `null`: never mount; a path: always mount it. */
@@ -226,6 +242,11 @@ export abstract class FlociBaseContainer {
         }
       }
     }
+    const baseUrlEnv = this.descriptor.baseUrlEnv;
+    if (baseUrlEnv !== undefined && shouldSetBaseUrl(this.descriptor, env)) {
+      this.pickedHostPort = await pickFreePort();
+      env[baseUrlEnv] = baseUrlFor(this.descriptor, env, this.pickedHostPort);
+    }
     return env;
   }
 
@@ -274,8 +295,13 @@ export abstract class FlociBaseContainer {
 
     const env = await this.environmentAtStart();
     const controlPlane = new ControlPlane(this.descriptor);
+    const exposedPorts = Array.from(this.exposedPorts).map((port) =>
+      port === this.descriptor.port && this.pickedHostPort !== undefined
+        ? { container: port, host: this.pickedHostPort }
+        : port,
+    );
     let container = new GenericContainer(this.image)
-      .withExposedPorts(...Array.from(this.exposedPorts))
+      .withExposedPorts(...exposedPorts)
       .withEnvironment(env)
       .withBindMounts(bindMounts)
       .withWaitStrategy(this.readinessWait(env, controlPlane));
