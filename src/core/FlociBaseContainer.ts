@@ -225,6 +225,7 @@ export abstract class FlociBaseContainer {
    * bridge addresses (e.g. RDS endpoints), which only a Linux host can reach.
    */
   private async environmentAtStart(): Promise<Record<string, string>> {
+    this.pickedHostPort = undefined;
     const env = { ...this.envVars };
     const missing = (this.descriptor.hostSettings ?? [])
       .map((hs) => ({ token: hs.token, key: serviceEnv(this.descriptor, hs.token, hs.setting) }))

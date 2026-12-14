@@ -62,10 +62,10 @@ import { DuckDbConfig } from './config/DuckDbConfig';
 
 const DEFAULT_IMAGE = 'floci/floci:latest';
 
-/** EMR and EMR Serverless spawn sibling containers only while their runner mode is not `immediate`. */
+/** EMR and EMR Serverless spawn sibling containers only when their runner mode is `docker`. */
 const needsDockerRunner = (setting: ServiceSettingReader): boolean => {
   const mode = (setting('RUNNER_MODE') ?? '').trim().toLowerCase();
-  return mode !== '' && mode !== 'immediate';
+  return mode === 'docker';
 };
 
 export type { LogLevel } from '../core';

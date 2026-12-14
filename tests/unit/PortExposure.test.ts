@@ -95,4 +95,18 @@ describe('FlociContainer base URL port binding', () => {
     expect(exposed.mock.calls[0]).toEqual([4566]);
     expect(envs.mock.calls[0][0].FLOCI_BASE_URL).toBe('http://custom:4500');
   });
+
+  it('clears the previous fixed port when restarting after a base URL or hostname opt-out', async () => {
+    const exposed = jest.spyOn(GenericContainer.prototype, 'withExposedPorts');
+    jest.spyOn(GenericContainer.prototype, 'start').mockResolvedValue({} as StartedTestContainer);
+    const builder = new FlociContainer();
+    await builder.start();
+    expect(exposed.mock.calls[0]).toEqual([{ container: 4566, host: expect.any(Number) }]);
+
+    await builder.withEnv('FLOCI_BASE_URL', 'http://custom:4500').start();
+    expect(exposed.mock.calls[1]).toEqual([4566]);
+
+    await new FlociContainer().withEnv('FLOCI_HOSTNAME', 'custom.local').start();
+    expect(exposed.mock.calls[2]).toEqual([4566]);
+  });
 });

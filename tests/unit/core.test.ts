@@ -167,11 +167,11 @@ describe('RDS endpoint host', () => {
 describe('EMR docker runner socket gating', () => {
   const only = (token: string) => ({ ...AWS, socketServices: AWS.socketServices.filter((s) => s.token === token) });
 
-  it.each(['docker', 'DOCKER', 'container'])('needs the socket for EMR runner mode %s', (mode) => {
+  it.each(['docker', 'DOCKER'])('needs the socket for EMR runner mode %s', (mode) => {
     expect(dockerSocketRequired(only('EMR'), { FLOCI_SERVICES_EMR_RUNNER_MODE: mode })).toBe(true);
   });
 
-  it.each(['immediate', 'IMMEDIATE', ''])('does not need the socket for EMR runner mode %j', (mode) => {
+  it.each(['immediate', 'IMMEDIATE', 'container', ''])('does not need the socket for EMR runner mode %j', (mode) => {
     expect(dockerSocketRequired(only('EMR'), { FLOCI_SERVICES_EMR_RUNNER_MODE: mode })).toBe(false);
   });
 
