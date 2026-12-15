@@ -136,9 +136,15 @@ export function shouldSetBaseUrl(d: CloudDescriptor, env: Readonly<Record<string
   );
 }
 
-/** The external base URL for a picked host port: scheme follows TLS, host is the test process's own loopback. */
-export function baseUrlFor(d: CloudDescriptor, env: Readonly<Record<string, string>>, hostPort: number): string {
-  return `${tlsEnabled(d, env) ? 'https' : 'http'}://localhost:${hostPort}`;
+/** The external base URL for a picked host port: scheme follows TLS, host defaults to loopback. */
+export function baseUrlFor(
+  d: CloudDescriptor,
+  env: Readonly<Record<string, string>>,
+  hostPort: number,
+  host = 'localhost',
+): string {
+  const urlHost = host.includes(':') && !host.startsWith('[') ? `[${host}]` : host;
+  return `${tlsEnabled(d, env) ? 'https' : 'http'}://${urlHost}:${hostPort}`;
 }
 
 /** Whether TLS is enabled in `env`; a missing key means disabled, which is Floci's default. */

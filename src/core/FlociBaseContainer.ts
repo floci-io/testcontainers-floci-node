@@ -230,8 +230,10 @@ export abstract class FlociBaseContainer {
     const missing = (this.descriptor.hostSettings ?? [])
       .map((hs) => ({ token: hs.token, key: serviceEnv(this.descriptor, hs.token, hs.setting) }))
       .filter((hs) => env[hs.key] === undefined && serviceEnabled(this.descriptor, env, hs.token));
-    if (missing.length > 0) {
-      let host: string | undefined;
+    const baseUrlEnv = this.descriptor.baseUrlEnv;
+    const injectBaseUrl = baseUrlEnv !== undefined && shouldSetBaseUrl(this.descriptor, env);
+    let host: string | undefined;
+    if (missing.length > 0 || injectBaseUrl) {
       try {
         host = (await getContainerRuntimeClient()).info.containerRuntime.host;
       } catch {
@@ -243,10 +245,9 @@ export abstract class FlociBaseContainer {
         }
       }
     }
-    const baseUrlEnv = this.descriptor.baseUrlEnv;
-    if (baseUrlEnv !== undefined && shouldSetBaseUrl(this.descriptor, env)) {
+    if (injectBaseUrl) {
       this.pickedHostPort = await pickFreePort();
-      env[baseUrlEnv] = baseUrlFor(this.descriptor, env, this.pickedHostPort);
+      env[baseUrlEnv] = baseUrlFor(this.descriptor, env, this.pickedHostPort, host || undefined);
     }
     return env;
   }

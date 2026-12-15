@@ -21,6 +21,7 @@ import {
 } from '../../src';
 import * as services from '../../src/config/services';
 import * as awsServices from '../../src/aws/config/services';
+import * as testcontainers from 'testcontainers';
 import { GenericContainer, StartedTestContainer } from 'testcontainers';
 import { StartedFlociBaseContainer } from '../../src/core';
 
@@ -195,6 +196,8 @@ describe('EMR docker runner socket gating', () => {
 });
 
 describe('base URL injection', () => {
+  afterEach(() => jest.restoreAllMocks());
+
   it('sets the AWS base URL from the picked port', () => {
     expect(shouldSetBaseUrl(AWS, {})).toBe(true);
     expect(baseUrlFor(AWS, {}, 32768)).toBe('http://localhost:32768');
@@ -210,5 +213,23 @@ describe('base URL injection', () => {
 
   it('opts out when the hostname is already set', () => {
     expect(shouldSetBaseUrl(AWS, { FLOCI_HOSTNAME: 'custom.local' })).toBe(false);
+  });
+
+  it('uses the supplied runtime host and brackets bare IPv6 addresses', () => {
+    expect(baseUrlFor(AWS, {}, 32768, '192.168.64.2')).toBe('http://192.168.64.2:32768');
+    expect(baseUrlFor(AWS, { FLOCI_TLS_ENABLED: 'true' }, 32768, '::1')).toBe('https://[::1]:32768');
+    expect(baseUrlFor(AWS, {}, 32768, '[::1]')).toBe('http://[::1]:32768');
+  });
+
+  it('injects FLOCI_BASE_URL with the Testcontainers runtime host at start', async () => {
+    const envs = jest.spyOn(GenericContainer.prototype, 'withEnvironment');
+    jest.spyOn(GenericContainer.prototype, 'start').mockResolvedValue({} as StartedTestContainer);
+    jest.spyOn(testcontainers, 'getContainerRuntimeClient').mockResolvedValue({
+      info: { containerRuntime: { host: '192.168.64.2' } },
+    } as never);
+
+    await new FlociContainer().start();
+
+    expect(envs.mock.calls[0][0].FLOCI_BASE_URL).toMatch(/^http:\/\/192\.168\.64\.2:\d+$/);
   });
 });
