@@ -1,11 +1,9 @@
 import crypto from 'crypto';
-import { createServer } from 'net';
 import { GenericContainer, Network, getContainerRuntimeClient } from 'testcontainers';
 import type { ExecResult, StartedNetwork, StartedTestContainer, WaitStrategy } from 'testcontainers';
 import {
   CloudDescriptor,
   NAMESPACE_LABEL,
-  baseUrlFor,
   dockerSocketRequired,
   networkEnv,
   resourceNamespaceEnv,
@@ -14,7 +12,14 @@ import {
   shouldSetBaseUrl,
   tlsEnabled,
 } from './CloudDescriptor';
-import { ControlPlane, ControlPlaneWait, productName } from './ControlPlane';
+import {
+  ControlPlane,
+  ControlPlaneWait,
+  START_SCRIPT_PATH,
+  START_SCRIPT_READY,
+  productName,
+} from './ControlPlane';
+import type { BaseUrlInjection } from './ControlPlane';
 
 export const DOCKER_SOCKET = '/var/run/docker.sock';
 
@@ -41,16 +46,57 @@ export interface BindMount {
   mode: 'rw' | 'ro';
 }
 
-/** A currently-free TCP port on this host, for binding the emulator's edge port before start. */
-function pickFreePort(): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const server = createServer();
-    server.once('error', reject);
-    server.listen(0, '127.0.0.1', () => {
-      const address = server.address();
-      server.close(() => resolve(typeof address === 'object' && address !== null ? address.port : 0));
-    });
-  });
+function normalizeCommandPart(part: string | string[] | null | undefined): string[] {
+  if (Array.isArray(part)) {
+    return [...part];
+  }
+  return typeof part === 'string' && part.length > 0 ? [part] : [];
+}
+
+/** Internal container subclass that wraps entrypoint/cmd once the image is pulled and before creation. */
+export class FlociGenericContainer extends GenericContainer {
+  constructor(
+    image: string,
+    private readonly descriptor: CloudDescriptor,
+    private readonly baseUrlInjection?: BaseUrlInjection,
+  ) {
+    super(image);
+  }
+
+  protected override async beforeContainerCreated(): Promise<void> {
+    if (!this.baseUrlInjection || !this.descriptor.baseUrlEnv) {
+      return;
+    }
+    let entrypoint = normalizeCommandPart(this.createOpts.Entrypoint);
+    let cmd = normalizeCommandPart(this.createOpts.Cmd);
+    if (entrypoint.length === 0) {
+      try {
+        const client = await getContainerRuntimeClient();
+        const info = await client.image.inspect(this.imageName);
+        const cfg = (info as { Config?: { Entrypoint?: string | string[] | null; Cmd?: string[] | null } }).Config;
+        entrypoint = normalizeCommandPart(cfg?.Entrypoint);
+        if (cmd.length === 0) {
+          cmd = normalizeCommandPart(cfg?.Cmd);
+        }
+      } catch (err) {
+        // Leave the container unwrapped so startup still proceeds without FLOCI_BASE_URL.
+        console.warn(
+          `testcontainers-floci: skipping ${this.descriptor.baseUrlEnv} wrapper; could not inspect image ${this.imageName.string}: ${err instanceof Error ? err.message : String(err)}`,
+        );
+        return;
+      }
+    }
+    const original = [...entrypoint, ...cmd];
+    if (original.length === 0) {
+      return;
+    }
+    this.baseUrlInjection.originalCommand = original;
+    this.createOpts.Entrypoint = ['sh'];
+    this.createOpts.Cmd = [
+      '-c',
+      `while [ ! -f ${START_SCRIPT_READY} ]; do sleep 0.1; done; exec sh ${START_SCRIPT_PATH}`,
+    ];
+  }
 }
 
 /** The env vars a config writes, without touching a container. */
@@ -73,7 +119,6 @@ export abstract class FlociBaseContainer {
   protected readonly image: string;
   protected readonly envVars: Record<string, string> = {};
   private readonly exposedPorts: Set<number>;
-  private pickedHostPort?: number;
   private readonly manualExposedPorts: Set<number> = new Set();
   private readonly configuredPortServices: Map<string, ServiceConfig> = new Map();
   /** `undefined`: detect from the env at start; `null`: never mount; a path: always mount it. */
@@ -225,29 +270,21 @@ export abstract class FlociBaseContainer {
    * bridge addresses (e.g. RDS endpoints), which only a Linux host can reach.
    */
   private async environmentAtStart(): Promise<Record<string, string>> {
-    this.pickedHostPort = undefined;
     const env = { ...this.envVars };
     const missing = (this.descriptor.hostSettings ?? [])
       .map((hs) => ({ token: hs.token, key: serviceEnv(this.descriptor, hs.token, hs.setting) }))
       .filter((hs) => env[hs.key] === undefined && serviceEnabled(this.descriptor, env, hs.token));
-    const baseUrlEnv = this.descriptor.baseUrlEnv;
-    const injectBaseUrl = baseUrlEnv !== undefined && shouldSetBaseUrl(this.descriptor, env);
-    let host: string | undefined;
-    if (missing.length > 0 || injectBaseUrl) {
+    if (missing.length > 0) {
       try {
-        host = (await getContainerRuntimeClient()).info.containerRuntime.host;
+        const host = (await getContainerRuntimeClient()).info.containerRuntime.host;
+        for (const hs of missing) {
+          if (host) {
+            env[hs.key] = host;
+          }
+        }
       } catch {
         // No runtime to ask: the start below fails on its own, so leave Floci's default.
       }
-      for (const hs of missing) {
-        if (host) {
-          env[hs.key] = host;
-        }
-      }
-    }
-    if (injectBaseUrl) {
-      this.pickedHostPort = await pickFreePort();
-      env[baseUrlEnv] = baseUrlFor(this.descriptor, env, this.pickedHostPort, host || undefined);
     }
     return env;
   }
@@ -265,9 +302,11 @@ export abstract class FlociBaseContainer {
   protected readinessWait(
     env: Readonly<Record<string, string>>,
     controlPlane: ControlPlane = new ControlPlane(this.descriptor),
+    baseUrlInjection?: BaseUrlInjection,
   ): WaitStrategy {
-    return new ControlPlaneWait(this.descriptor, controlPlane, tlsEnabled(this.descriptor, env))
-      .withStartupTimeout(FlociBaseContainer.STARTUP_TIMEOUT_MS);
+    return new ControlPlaneWait(this.descriptor, controlPlane, tlsEnabled(this.descriptor, env), {
+      baseUrlInjection,
+    }).withStartupTimeout(FlociBaseContainer.STARTUP_TIMEOUT_MS);
   }
 
   /**
@@ -297,16 +336,14 @@ export abstract class FlociBaseContainer {
 
     const env = await this.environmentAtStart();
     const controlPlane = new ControlPlane(this.descriptor);
-    const exposedPorts = Array.from(this.exposedPorts).map((port) =>
-      port === this.descriptor.port && this.pickedHostPort !== undefined
-        ? { container: port, host: this.pickedHostPort }
-        : port,
-    );
-    let container = new GenericContainer(this.image)
-      .withExposedPorts(...exposedPorts)
+    const baseUrlInjection: BaseUrlInjection | undefined = shouldSetBaseUrl(this.descriptor, env)
+      ? { env }
+      : undefined;
+    let container: GenericContainer = new FlociGenericContainer(this.image, this.descriptor, baseUrlInjection)
+      .withExposedPorts(...Array.from(this.exposedPorts))
       .withEnvironment(env)
       .withBindMounts(bindMounts)
-      .withWaitStrategy(this.readinessWait(env, controlPlane));
+      .withWaitStrategy(this.readinessWait(env, controlPlane, baseUrlInjection));
     if (network) {
       container = container.withNetwork(network);
     }

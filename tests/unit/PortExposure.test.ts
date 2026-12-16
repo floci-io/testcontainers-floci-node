@@ -76,41 +76,38 @@ describe('FlociContainer exposed ports', () => {
   });
 });
 
-describe('FlociContainer base URL port binding', () => {
+describe('FlociContainer random gateway port exposure', () => {
   afterEach(() => jest.restoreAllMocks());
 
-  it('binds the gateway port and advertises FLOCI_BASE_URL for the same host port', async () => {
+  it('publishes the gateway port randomly without pinning a host port and arms start-script injection', async () => {
     const exposed = jest.spyOn(GenericContainer.prototype, 'withExposedPorts');
     const envs = jest.spyOn(GenericContainer.prototype, 'withEnvironment');
+    const wait = jest.spyOn(GenericContainer.prototype, 'withWaitStrategy');
     jest.spyOn(GenericContainer.prototype, 'start').mockResolvedValue({} as StartedTestContainer);
+
     await new FlociContainer().start();
-    const binding = exposed.mock.calls[0].find((p) => typeof p === 'object');
-    expect(binding).toEqual({ container: 4566, host: expect.any(Number) });
-    const host = (binding as { host: number }).host;
-    expect(host).toBeGreaterThan(0);
-    expect(envs.mock.calls[0][0].FLOCI_BASE_URL).toBe(`http://localhost:${host}`);
+
+    expect(exposed.mock.calls[0]).toEqual([4566]);
+    expect(envs.mock.calls[0][0].FLOCI_BASE_URL).toBeUndefined();
+    const strategy = wait.mock.calls[0][0] as unknown as { options?: { baseUrlInjection?: unknown } };
+    expect(strategy.options?.baseUrlInjection).toBeDefined();
   });
 
-  it('does not inject FLOCI_BASE_URL when the caller already set it', async () => {
+  it('omits base URL script injection when FLOCI_BASE_URL or FLOCI_HOSTNAME is set', async () => {
     const exposed = jest.spyOn(GenericContainer.prototype, 'withExposedPorts');
     const envs = jest.spyOn(GenericContainer.prototype, 'withEnvironment');
+    const wait = jest.spyOn(GenericContainer.prototype, 'withWaitStrategy');
     jest.spyOn(GenericContainer.prototype, 'start').mockResolvedValue({} as StartedTestContainer);
+
     await new FlociContainer().withEnv('FLOCI_BASE_URL', 'http://custom:4500').start();
     expect(exposed.mock.calls[0]).toEqual([4566]);
     expect(envs.mock.calls[0][0].FLOCI_BASE_URL).toBe('http://custom:4500');
-  });
-
-  it('clears the previous fixed port when restarting after a base URL or hostname opt-out', async () => {
-    const exposed = jest.spyOn(GenericContainer.prototype, 'withExposedPorts');
-    jest.spyOn(GenericContainer.prototype, 'start').mockResolvedValue({} as StartedTestContainer);
-    const builder = new FlociContainer();
-    await builder.start();
-    expect(exposed.mock.calls[0]).toEqual([{ container: 4566, host: expect.any(Number) }]);
-
-    await builder.withEnv('FLOCI_BASE_URL', 'http://custom:4500').start();
-    expect(exposed.mock.calls[1]).toEqual([4566]);
+    expect((wait.mock.calls[0][0] as unknown as { options?: { baseUrlInjection?: unknown } }).options?.baseUrlInjection)
+      .toBeUndefined();
 
     await new FlociContainer().withEnv('FLOCI_HOSTNAME', 'custom.local').start();
-    expect(exposed.mock.calls[2]).toEqual([4566]);
+    expect(exposed.mock.calls[1]).toEqual([4566]);
+    expect((wait.mock.calls[1][0] as unknown as { options?: { baseUrlInjection?: unknown } }).options?.baseUrlInjection)
+      .toBeUndefined();
   });
 });

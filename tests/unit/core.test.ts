@@ -23,7 +23,19 @@ import * as services from '../../src/config/services';
 import * as awsServices from '../../src/aws/config/services';
 import * as testcontainers from 'testcontainers';
 import { GenericContainer, StartedTestContainer } from 'testcontainers';
-import { StartedFlociBaseContainer } from '../../src/core';
+import {
+  BaseUrlInjection,
+  ControlPlane,
+  ControlPlaneWait,
+  FlociGenericContainer,
+  START_SCRIPT_NAME,
+  START_SCRIPT_PATH,
+  START_SCRIPT_READY,
+  START_SCRIPT_READY_NAME,
+  StartedFlociBaseContainer,
+  buildStartTarArchive,
+  startScript,
+} from '../../src/core';
 
 /** A container with every service that spawns sibling containers disabled. */
 const withoutSocketServices = () =>
@@ -221,15 +233,103 @@ describe('base URL injection', () => {
     expect(baseUrlFor(AWS, {}, 32768, '[::1]')).toBe('http://[::1]:32768');
   });
 
-  it('injects FLOCI_BASE_URL with the Testcontainers runtime host at start', async () => {
-    const envs = jest.spyOn(GenericContainer.prototype, 'withEnvironment');
-    jest.spyOn(GenericContainer.prototype, 'start').mockResolvedValue({} as StartedTestContainer);
+  it('builds a quoted PID-1 start script', () => {
+    expect(startScript('FLOCI_BASE_URL', 'http://localhost:32768', ['/opt/floci', '--flag=a b', "it's"])).toBe(
+      "#!/bin/sh\nexport FLOCI_BASE_URL='http://localhost:32768'\nexec '/opt/floci' '--flag=a b' 'it'\"'\"'s'\n",
+    );
+  });
+
+  it('packs the start script before the ready marker in a valid ustar archive', () => {
+    const archive = buildStartTarArchive('FLOCI_BASE_URL', 'http://localhost:32768', ['/opt/floci', '--serve']);
+    const firstHeader = archive.subarray(0, 512);
+    expect(firstHeader.subarray(0, START_SCRIPT_NAME.length).toString('utf8')).toBe(START_SCRIPT_NAME);
+    expect(firstHeader.subarray(257, 263).toString('ascii')).toBe('ustar\0');
+    expect(firstHeader.subarray(100, 108).toString('ascii')).toBe('0000755\0');
+    const contentLen = Number.parseInt(firstHeader.subarray(124, 136).toString('ascii').replace(/\0.*$/, ''), 8);
+    const secondOffset = 512 + Math.ceil(contentLen / 512) * 512;
+    const secondHeader = archive.subarray(secondOffset, secondOffset + 512);
+    expect(secondHeader.subarray(0, START_SCRIPT_READY_NAME.length).toString('utf8')).toBe(START_SCRIPT_READY_NAME);
+    expect(secondHeader.subarray(100, 108).toString('ascii')).toBe('0000644\0');
+  });
+
+  it('wraps image entrypoint/cmd in beforeContainerCreated and restores defaults only without opt-out', async () => {
+    const inspect = jest.fn().mockResolvedValue({
+      Config: { Entrypoint: ['/opt/floci'], Cmd: ['--port', '4566'] },
+    });
     jest.spyOn(testcontainers, 'getContainerRuntimeClient').mockResolvedValue({
-      info: { containerRuntime: { host: '192.168.64.2' } },
+      image: { inspect },
     } as never);
 
-    await new FlociContainer().start();
+    const injection: BaseUrlInjection = { env: {} };
+    const ctr = new FlociGenericContainer('floci/floci:latest', AWS, injection) as FlociGenericContainer & {
+      beforeContainerCreated(): Promise<void>;
+      createOpts: { Entrypoint?: string | string[]; Cmd?: string[] };
+    };
+    await ctr.beforeContainerCreated();
 
-    expect(envs.mock.calls[0][0].FLOCI_BASE_URL).toMatch(/^http:\/\/192\.168\.64\.2:\d+$/);
+    expect(inspect).toHaveBeenCalledTimes(1);
+    expect(injection.originalCommand).toEqual(['/opt/floci', '--port', '4566']);
+    expect(ctr.createOpts.Entrypoint).toEqual(['sh']);
+    expect(ctr.createOpts.Cmd).toEqual([
+      '-c',
+      `while [ ! -f ${START_SCRIPT_READY} ]; do sleep 0.1; done; exec sh ${START_SCRIPT_PATH}`,
+    ]);
+  });
+
+  it('preserves explicit Entrypoint without calling image.inspect and skips gracefully when inspect fails', async () => {
+    const inspect = jest.fn().mockRejectedValue(new Error('inspect failed'));
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+    jest.spyOn(testcontainers, 'getContainerRuntimeClient').mockResolvedValue({
+      image: { inspect },
+    } as never);
+
+    const explicit: BaseUrlInjection = { env: {} };
+    const withEp = new FlociGenericContainer('floci/floci:latest', AWS, explicit).withEntrypoint([
+      '/bin/custom',
+    ]) as FlociGenericContainer & {
+      beforeContainerCreated(): Promise<void>;
+      createOpts: { Entrypoint?: string | string[]; Cmd?: string[] };
+    };
+    await withEp.beforeContainerCreated();
+    expect(inspect).not.toHaveBeenCalled();
+    expect(explicit.originalCommand).toEqual(['/bin/custom']);
+
+    const failing: BaseUrlInjection = { env: {} };
+    const failed = new FlociGenericContainer('floci/floci:latest', AWS, failing) as FlociGenericContainer & {
+      beforeContainerCreated(): Promise<void>;
+      createOpts: { Entrypoint?: string | string[]; Cmd?: string[] };
+    };
+    await failed.beforeContainerCreated();
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(failing.originalCommand).toBeUndefined();
+    expect(failed.createOpts.Entrypoint).toBeUndefined();
+  });
+
+  it('injects the mapped host/port FLOCI_BASE_URL script during waitUntilReady before polling health', async () => {
+    const putArchive = jest.fn(async (_ctr, stream: NodeJS.ReadableStream, path: string) => {
+      expect(path).toBe('/tmp');
+      const chunks: Buffer[] = [];
+      for await (const c of stream) {
+        chunks.push(Buffer.isBuffer(c) ? c : Buffer.from(c));
+      }
+      const tarText = Buffer.concat(chunks).toString('utf8');
+      expect(tarText.indexOf(START_SCRIPT_NAME)).toBeLessThan(tarText.indexOf(START_SCRIPT_READY_NAME));
+      expect(tarText).toContain("export FLOCI_BASE_URL='https://[::1]:49153'");
+      expect(tarText).toContain("exec '/opt/floci'");
+    });
+    jest.spyOn(testcontainers, 'getContainerRuntimeClient').mockResolvedValue({
+      info: { containerRuntime: { host: '::1' } },
+      container: { putArchive },
+    } as never);
+    jest.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('{"status":"UP"}', { status: 200 }));
+
+    const strategy = new ControlPlaneWait(AWS, new ControlPlane(AWS), false, {
+      intervalMs: 1,
+      baseUrlInjection: { env: { FLOCI_TLS_ENABLED: 'true' }, originalCommand: ['/opt/floci'] },
+    });
+    const fakeBoundPorts = { getBinding: (p: number) => (p === 4566 ? 49153 : 0) };
+    await strategy.waitUntilReady({} as never, fakeBoundPorts as never);
+
+    expect(putArchive).toHaveBeenCalledTimes(1);
   });
 });

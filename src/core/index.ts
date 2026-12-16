@@ -11,6 +11,23 @@ export {
   tlsEnabledEnv,
 } from './CloudDescriptor';
 export type { BindMount, FlociContainerTarget, LogLevel, ServiceConfig } from './FlociBaseContainer';
-export { DOCKER_SOCKET, FlociBaseContainer, StartedFlociBaseContainer } from './FlociBaseContainer';
-export type { ControlPlaneMode, ControlPlanePurpose } from './ControlPlane';
-export { ControlPlane, ControlPlaneWait, productName } from './ControlPlane';
+export {
+  DOCKER_SOCKET,
+  FlociBaseContainer,
+  FlociGenericContainer,
+  StartedFlociBaseContainer,
+} from './FlociBaseContainer';
+export type { BaseUrlInjection, ControlPlaneMode, ControlPlanePurpose, TarEntry } from './ControlPlane';
+export {
+  ControlPlane,
+  ControlPlaneWait,
+  START_SCRIPT_NAME,
+  START_SCRIPT_PATH,
+  START_SCRIPT_READY,
+  START_SCRIPT_READY_NAME,
+  buildStartTarArchive,
+  buildTarArchive,
+  productName,
+  shellQuote,
+  startScript,
+} from './ControlPlane';
