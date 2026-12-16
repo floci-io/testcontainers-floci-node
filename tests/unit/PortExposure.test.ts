@@ -17,7 +17,11 @@ describe('FlociContainer exposed ports', () => {
     const exposed = jest.spyOn(GenericContainer.prototype, 'withExposedPorts');
     jest.spyOn(GenericContainer.prototype, 'start').mockResolvedValue({} as StartedTestContainer);
     await container.start();
-    return new Set(exposed.mock.calls[0].map((p) => (typeof p === 'number' ? p : p.container)));
+    return new Set(
+      exposed.mock.calls[0].map((p) =>
+        typeof p === 'number' ? p : typeof p === 'string' ? Number.parseInt(p, 10) : p.container,
+      ),
+    );
   };
 
   afterEach(() => jest.restoreAllMocks());
