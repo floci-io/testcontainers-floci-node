@@ -5,11 +5,11 @@
 # floci/floci[-<cloud>]:latest.
 
 # [contract]
-# The first releases serving the /_floci control plane. The integration suite runs on these.
-floci/floci:2.6.0
-floci/floci-az:0.18.0
-floci/floci-gcp:0.14.0
-floci/floci-oci:0.7.0
+# Stable releases serving the /_floci control plane. The integration suite runs on these.
+floci/floci:2.7.0
+floci/floci-az:0.20.0
+floci/floci-gcp:0.16.0
+floci/floci-oci:0.9.1
 
 # [pre-contract]
 # Older releases without the full /_floci contract. Only the fallback test

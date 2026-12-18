@@ -400,10 +400,10 @@ describe('pinned images', () => {
     const pins = pinnedImages();
     expect(new Set(pins.map((p) => p.image)).size).toBe(pins.length);
     expect(pins.filter((p) => p.set === 'contract').map((p) => p.image)).toEqual([
-      'floci/floci:2.6.0',
-      'floci/floci-az:0.18.0',
-      'floci/floci-gcp:0.14.0',
-      'floci/floci-oci:0.7.0',
+      'floci/floci:2.7.0',
+      'floci/floci-az:0.20.0',
+      'floci/floci-gcp:0.16.0',
+      'floci/floci-oci:0.9.1',
     ]);
     expect(pins.filter((p) => p.set === 'pre-contract').map((p) => p.image)).toEqual([
       'floci/floci:2.3.0',
