@@ -1,7 +1,84 @@
 import https from 'https';
+import { Readable } from 'stream';
 import { getContainerRuntimeClient } from 'testcontainers';
 import type { WaitStrategy } from 'testcontainers';
+import { baseUrlFor } from './CloudDescriptor';
 import type { CloudDescriptor, ControlPlanePaths } from './CloudDescriptor';
+
+export const START_SCRIPT_NAME = 'testcontainers-floci-start.sh';
+export const START_SCRIPT_READY_NAME = `${START_SCRIPT_NAME}.ready`;
+export const START_SCRIPT_PATH = `/tmp/${START_SCRIPT_NAME}`;
+export const START_SCRIPT_READY = `/tmp/${START_SCRIPT_READY_NAME}`;
+
+/** Coordinates pre-start entrypoint wrapping (`beforeContainerCreated`) with `ControlPlaneWait` script injection. */
+export interface BaseUrlInjection {
+  readonly env: Readonly<Record<string, string>>;
+  originalCommand?: readonly string[];
+}
+
+export interface TarEntry {
+  readonly name: string;
+  readonly content: Buffer;
+  readonly mode: number;
+}
+
+/** Single-quote a value for `/bin/sh`. */
+export function shellQuote(value: string): string {
+  return `'${value.replace(/'/g, `'"'"'`)}'`;
+}
+
+/** Build the `/bin/sh` wrapper script that exports `envName` and `exec`s `command` as PID 1. */
+export function startScript(envName: string, baseUrl: string, command: readonly string[]): string {
+  const args = command.map(shellQuote).join(' ');
+  return `#!/bin/sh\nexport ${envName}=${shellQuote(baseUrl)}\nexec ${args}\n`;
+}
+
+/** Encode in-memory files into a POSIX ustar tar archive buffer. */
+export function buildTarArchive(entries: readonly TarEntry[]): Buffer {
+  const chunks: Buffer[] = [];
+  for (const entry of entries) {
+    if (Buffer.byteLength(entry.name) > 100) {
+      throw new Error(`Tar entry name exceeds 100 bytes: ${entry.name}`);
+    }
+    const header = Buffer.alloc(512);
+    header.write(entry.name, 0, 100, 'utf8');
+    header.write(`${(entry.mode & 0o7777).toString(8).padStart(7, '0')}\0`, 100, 8, 'ascii');
+    header.write('0000000\0', 108, 8, 'ascii');
+    header.write('0000000\0', 116, 8, 'ascii');
+    header.write(`${entry.content.length.toString(8).padStart(11, '0')}\0`, 124, 12, 'ascii');
+    header.write('00000000000\0', 136, 12, 'ascii');
+    header.fill(0x20, 148, 156);
+    header.write('0', 156, 1, 'ascii');
+    header.write('ustar\0', 257, 6, 'ascii');
+    header.write('00', 263, 2, 'ascii');
+
+    let checksum = 0;
+    for (let i = 0; i < 512; i++) {
+      checksum += header[i];
+    }
+    header.write(`${checksum.toString(8).padStart(6, '0')}\0 `, 148, 8, 'ascii');
+    chunks.push(header);
+
+    if (entry.content.length > 0) {
+      chunks.push(entry.content);
+      const remainder = entry.content.length % 512;
+      if (remainder !== 0) {
+        chunks.push(Buffer.alloc(512 - remainder));
+      }
+    }
+  }
+  chunks.push(Buffer.alloc(1024));
+  return Buffer.concat(chunks);
+}
+
+/** Build a single tar archive carrying the start script (mode 0755) before its ready marker (mode 0644). */
+export function buildStartTarArchive(envName: string, baseUrl: string, command: readonly string[]): Buffer {
+  const script = Buffer.from(startScript(envName, baseUrl, command), 'utf8');
+  return buildTarArchive([
+    { name: START_SCRIPT_NAME, content: script, mode: 0o755 },
+    { name: START_SCRIPT_READY_NAME, content: Buffer.alloc(0), mode: 0o644 },
+  ]);
+}
 
 /** One control-plane purpose, named by its descriptor field. */
 export type ControlPlanePurpose = keyof ControlPlanePaths;
@@ -202,7 +279,7 @@ export class ControlPlaneWait implements WaitStrategy {
     readonly controlPlane: ControlPlane,
     /** Whether to wait for HTTPS too. */
     readonly tls: boolean,
-    private readonly options: { host?: string; intervalMs?: number } = {},
+    private readonly options: { host?: string; intervalMs?: number; baseUrlInjection?: BaseUrlInjection } = {},
   ) {}
 
   /** What the wait probes now, e.g. `['http:4588/_floci/health', 'https:4588/_floci/health']`. */
@@ -226,9 +303,24 @@ export class ControlPlaneWait implements WaitStrategy {
     return this.startupTimeout;
   }
 
-  async waitUntilReady(...[, boundPorts]: Parameters<WaitStrategy['waitUntilReady']>): Promise<void> {
-    const host = this.options.host ?? (await getContainerRuntimeClient()).info.containerRuntime.host;
+  async waitUntilReady(...[container, boundPorts]: Parameters<WaitStrategy['waitUntilReady']>): Promise<void> {
+    // FlociBaseContainer.startContainer() always pairs containers with ControlPlaneWait so
+    // wrapped entrypoints receive the start script before the readiness poll starts.
+    const runtimeClient = this.options.host ? undefined : await getContainerRuntimeClient();
+    const host = this.options.host ?? runtimeClient!.info.containerRuntime.host;
     const port = boundPorts.getBinding(this.descriptor.port);
+
+    const baseUrlInjection = this.options.baseUrlInjection;
+    if (baseUrlInjection?.originalCommand && baseUrlInjection.originalCommand.length > 0 && this.descriptor.baseUrlEnv) {
+      const tar = buildStartTarArchive(
+        this.descriptor.baseUrlEnv,
+        baseUrlFor(this.descriptor, baseUrlInjection.env, port, host),
+        baseUrlInjection.originalCommand,
+      );
+      const client = runtimeClient ?? (await getContainerRuntimeClient());
+      await client.container.putArchive(container, Readable.from(tar), '/tmp');
+    }
+
     const deadline = Date.now() + this.startupTimeout;
     const interval = this.options.intervalMs ?? 250;
 

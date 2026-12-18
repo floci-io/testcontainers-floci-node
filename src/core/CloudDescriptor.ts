@@ -93,6 +93,10 @@ export interface CloudDescriptor {
   readonly socketServices: readonly SocketService[];
   /** Settings pointed at the Docker host at start, unless set or their service is disabled. */
   readonly hostSettings?: readonly HostSetting[];
+  /** Env var holding the emulator's external base URL, set from the mapped port at start unless already set (or the hostname env below is). */
+  readonly baseUrlEnv?: string;
+  /** Env var overriding the advertised hostname; setting it opts out of the base URL injection. */
+  readonly hostnameEnv?: string;
   /** Settings every container of this cloud needs, applied first so callers can override them. */
   readonly defaultEnv?: Readonly<Record<string, string>>;
 }
@@ -121,6 +125,26 @@ export function serviceEnabled(d: CloudDescriptor, env: Readonly<Record<string, 
 /** Env var that turns TLS on, e.g. `FLOCI_TLS_ENABLED` or `FLOCI_AZ_TLS_ENABLED`. */
 export function tlsEnabledEnv(d: CloudDescriptor): string {
   return `${d.envPrefix}TLS_ENABLED`;
+}
+
+/** Whether the emulator's external base URL should be injected from the mapped port. */
+export function shouldSetBaseUrl(d: CloudDescriptor, env: Readonly<Record<string, string>>): boolean {
+  return (
+    d.baseUrlEnv !== undefined &&
+    env[d.baseUrlEnv] === undefined &&
+    !(d.hostnameEnv !== undefined && env[d.hostnameEnv] !== undefined)
+  );
+}
+
+/** The external base URL for a picked host port: scheme follows TLS, host defaults to loopback. */
+export function baseUrlFor(
+  d: CloudDescriptor,
+  env: Readonly<Record<string, string>>,
+  hostPort: number,
+  host = 'localhost',
+): string {
+  const urlHost = host.includes(':') && !host.startsWith('[') ? `[${host}]` : host;
+  return `${tlsEnabled(d, env) ? 'https' : 'http'}://${urlHost}:${hostPort}`;
 }
 
 /** Whether TLS is enabled in `env`; a missing key means disabled, which is Floci's default. */

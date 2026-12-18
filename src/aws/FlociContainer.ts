@@ -1,7 +1,7 @@
 import fs from 'fs';
 import type { StartedNetwork, StartedTestContainer } from 'testcontainers';
 import { CONTROL_PLANE, FlociBaseContainer, StartedFlociBaseContainer } from '../core';
-import type { BindMount, CloudDescriptor, ControlPlane, ServiceConfig } from '../core';
+import type { BindMount, CloudDescriptor, ControlPlane, ServiceConfig, ServiceSettingReader } from '../core';
 import {
   AcmConfig,
   ApiGatewayConfig,
@@ -62,6 +62,12 @@ import { DuckDbConfig } from './config/DuckDbConfig';
 
 const DEFAULT_IMAGE = 'floci/floci:latest';
 
+/** EMR and EMR Serverless spawn sibling containers only when their runner mode is `docker`. */
+const needsDockerRunner = (setting: ServiceSettingReader): boolean => {
+  const mode = (setting('RUNNER_MODE') ?? '').trim().toLowerCase();
+  return mode === 'docker';
+};
+
 export type { LogLevel } from '../core';
 
 /** The AWS emulator (`floci/floci`) as data, for the shared core. */
@@ -74,6 +80,9 @@ export const AWS: CloudDescriptor = {
   // Images before 2.6.0 serve everything at the same paths, except the certificate.
   legacyControlPlane: { ...CONTROL_PLANE, tlsCertPath: '/_floci/ca.pem' },
   logLevelEnv: 'QUARKUS_LOG_CATEGORY__IO_GITHUB_HECTORVENT__LEVEL',
+  // URLs Floci returns (EMR endpoints and dashboard links) must name the mapped port, not its default.
+  baseUrlEnv: 'FLOCI_BASE_URL',
+  hostnameEnv: 'FLOCI_HOSTNAME',
   // Services that spawn sibling containers, mirroring requiresDockerSocket() in the Java module.
   socketServices: [
     { token: 'ATHENA', mockable: true },
@@ -83,6 +92,8 @@ export const AWS: CloudDescriptor = {
     { token: 'ECS', mockable: true },
     { token: 'EKS', mockable: true },
     { token: 'ELASTICACHE' },
+    { token: 'EMR', spawnsContainers: needsDockerRunner },
+    { token: 'EMRSERVERLESS', spawnsContainers: needsDockerRunner },
     { token: 'LAMBDA' },
     { token: 'MSK', mockable: true },
     { token: 'NEPTUNE' },

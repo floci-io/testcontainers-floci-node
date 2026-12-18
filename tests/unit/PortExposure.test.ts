@@ -17,7 +17,11 @@ describe('FlociContainer exposed ports', () => {
     const exposed = jest.spyOn(GenericContainer.prototype, 'withExposedPorts');
     jest.spyOn(GenericContainer.prototype, 'start').mockResolvedValue({} as StartedTestContainer);
     await container.start();
-    return new Set(exposed.mock.calls[0]);
+    return new Set(
+      exposed.mock.calls[0].map((p) =>
+        typeof p === 'number' ? p : typeof p === 'string' ? Number.parseInt(p, 10) : p.container,
+      ),
+    );
   };
 
   afterEach(() => jest.restoreAllMocks());
@@ -69,5 +73,41 @@ describe('FlociContainer exposed ports', () => {
       .withElbV2Config(new ElbV2Config(true, false, [80, 443]))
       .withLambdaConfig(new LambdaConfig(true, 128, 3, false, false, 9200, 2, true));
     expect(await startedPorts(container)).toEqual(new Set([4566, 9169, 80, 443, 9200, 9201]));
+  });
+});
+
+describe('FlociContainer random gateway port exposure', () => {
+  afterEach(() => jest.restoreAllMocks());
+
+  it('publishes the gateway port randomly without pinning a host port and arms start-script injection', async () => {
+    const exposed = jest.spyOn(GenericContainer.prototype, 'withExposedPorts');
+    const envs = jest.spyOn(GenericContainer.prototype, 'withEnvironment');
+    const wait = jest.spyOn(GenericContainer.prototype, 'withWaitStrategy');
+    jest.spyOn(GenericContainer.prototype, 'start').mockResolvedValue({} as StartedTestContainer);
+
+    await new FlociContainer().start();
+
+    expect(exposed.mock.calls[0]).toEqual([4566]);
+    expect(envs.mock.calls[0][0].FLOCI_BASE_URL).toBeUndefined();
+    const strategy = wait.mock.calls[0][0] as unknown as { options?: { baseUrlInjection?: unknown } };
+    expect(strategy.options?.baseUrlInjection).toBeDefined();
+  });
+
+  it('omits base URL script injection when FLOCI_BASE_URL or FLOCI_HOSTNAME is set', async () => {
+    const exposed = jest.spyOn(GenericContainer.prototype, 'withExposedPorts');
+    const envs = jest.spyOn(GenericContainer.prototype, 'withEnvironment');
+    const wait = jest.spyOn(GenericContainer.prototype, 'withWaitStrategy');
+    jest.spyOn(GenericContainer.prototype, 'start').mockResolvedValue({} as StartedTestContainer);
+
+    await new FlociContainer().withEnv('FLOCI_BASE_URL', 'http://custom:4500').start();
+    expect(exposed.mock.calls[0]).toEqual([4566]);
+    expect(envs.mock.calls[0][0].FLOCI_BASE_URL).toBe('http://custom:4500');
+    expect((wait.mock.calls[0][0] as unknown as { options?: { baseUrlInjection?: unknown } }).options?.baseUrlInjection)
+      .toBeUndefined();
+
+    await new FlociContainer().withEnv('FLOCI_HOSTNAME', 'custom.local').start();
+    expect(exposed.mock.calls[1]).toEqual([4566]);
+    expect((wait.mock.calls[1][0] as unknown as { options?: { baseUrlInjection?: unknown } }).options?.baseUrlInjection)
+      .toBeUndefined();
   });
 });
