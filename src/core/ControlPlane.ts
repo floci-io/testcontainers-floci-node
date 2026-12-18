@@ -187,11 +187,11 @@ export class ControlPlane {
   }
 
   /** Probe completed.ready; an empty legacy init path means health-only readiness. */
-  async probeInit(endpoint: string): Promise<{ path: string; answer?: HealthAnswer } | undefined> {
+  async probeInit(endpoint: string, timeoutMs = REQUEST_TIMEOUT_MS): Promise<{ path: string; answer?: HealthAnswer } | undefined> {
     const selected = this.readinessInitPath;
     const path = selected ?? this.pathFor('initPath');
     if (!path) return undefined;
-    const answer = await httpGet(endpoint + path);
+    const answer = await httpGet(endpoint + path, timeoutMs);
     if (answer?.status === 404) {
       if (selected === undefined && this.mode !== 'legacy' && !this.telling('healthPath')
           && this.legacyPath('initPath') !== path) {
@@ -238,9 +238,9 @@ function initReady(body: string): boolean {
 
 const REQUEST_TIMEOUT_MS = 1_000;
 
-async function httpGet(url: string): Promise<HealthAnswer | undefined> {
+async function httpGet(url: string, timeoutMs = REQUEST_TIMEOUT_MS): Promise<HealthAnswer | undefined> {
   try {
-    const res = await fetch(url, { signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+    const res = await fetch(url, { signal: AbortSignal.timeout(Math.max(1, Math.ceil(Math.min(REQUEST_TIMEOUT_MS, timeoutMs)))) });
     if (res.status === 404) {
       // A 404 body is never read: an older floci-gcp answers with a Cloud Storage error there.
       await res.body?.cancel();
@@ -356,6 +356,7 @@ export class ControlPlaneWait implements WaitStrategy {
     const interval = this.options.intervalMs ?? 250;
 
     let answer: HealthAnswer | undefined;
+    let pendingInit: { path: string; answer?: HealthAnswer } | undefined;
     for (;;) {
       let path = this.controlPlane.pathFor('healthPath') as string;
       answer = await httpGet(`http://${host}:${port}${path}`);
@@ -374,15 +375,23 @@ export class ControlPlaneWait implements WaitStrategy {
         if (answer.status !== 404) {
           this.checkCloud(answer.body);
         }
-        if (answer.status === 200) {
-          const init = await this.controlPlane.probeInit(`http://${host}:${port}`);
-          if (!init) break;
-          path = init.path;
-          answer = init.answer;
-          if (answer?.status === 200 && initReady(answer.body)) break;
+        const remaining = deadline - Date.now();
+        if (answer.status === 200 && remaining > 0) {
+          const init = await this.controlPlane.probeInit(`http://${host}:${port}`, remaining);
+          if (!init && Date.now() < deadline) break;
+          if (init) {
+            pendingInit = init;
+            path = init.path;
+            answer = init.answer;
+            if (answer?.status === 200 && initReady(answer.body) && Date.now() < deadline) break;
+          }
         }
       }
       if (Date.now() >= deadline) {
+        if (answer?.status === 200 && pendingInit) {
+          path = pendingInit.path;
+          answer = pendingInit.answer;
+        }
         throw this.timeout(path, describeAnswer(answer) + (answer && path !== this.controlPlane.pathFor('healthPath') ? `: ${answer.body.slice(0, 500)}` : ''));
       }
       await sleep(interval);

@@ -442,6 +442,22 @@ describe('hook-aware readiness', () => {
     expect(stub.under('/_floci-oci/')).toEqual([]);
   });
 
+  it.each([false, true])('rejects init readiness arriving after the deadline (TLS %s)', async (tls) => {
+    const fetchMock = jest.spyOn(global, 'fetch').mockImplementation(async (url) => {
+      if (String(url).endsWith('/health')) {
+        return new Response(UP('gcp').body, { status: 200 });
+      }
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      return new Response('{"completed":{"ready":true}}', { status: 200 });
+    });
+    try {
+      await expect(waitAndStart(GCP, 4588, { timeoutMs: 50, tls })).rejects.toThrow('/_floci/init');
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    } finally {
+      fetchMock.mockRestore();
+    }
+  });
+
   it('uses health when old Azure has no init endpoint', async () => {
     stub = new StubEmulator({ 'GET /_floci/health': UP('az'), 'GET /_floci/init': { status: 404 } });
     await waitAndStart(AZ, await stub.start());
