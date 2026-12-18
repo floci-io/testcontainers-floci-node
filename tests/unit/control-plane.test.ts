@@ -16,7 +16,11 @@ class StubEmulator {
   private readonly calls = new Map<string, number>();
   private server?: http.Server;
 
-  constructor(private readonly routes: Record<string, Route>) {}
+  constructor(private readonly routes: Record<string, Route>) {
+    for (const path of ['/_floci/init', '/_floci-gcp/init', '/_floci-oci/init']) {
+      routes[`GET ${path}`] ??= { status: 200, body: '{"completed":{"ready":true}}' };
+    }
+  }
 
   async start(port = 0): Promise<number> {
     this.server = http.createServer((req, res) => {
@@ -118,7 +122,7 @@ describe('a contract image', () => {
     await expect(floci.getTlsCertificate()).resolves.toBe(PEM.body);
     expect(controlPlane.getMode()).toBe('contract');
     expect(stub.requests).toEqual([
-      'GET /_floci/health',
+      'GET /_floci/health', 'GET /_floci/init',
       'POST /_floci/state/reset',
       'POST /_floci/state/reset',
       'GET /_floci/tls-cert',
@@ -130,7 +134,7 @@ describe('a contract image', () => {
     const port = await stub.start();
     const { controlPlane } = await waitAndStart(GCP, port);
     expect(controlPlane.getMode()).toBe('contract');
-    expect(stub.requests).toEqual(Array(4).fill('GET /_floci/health'));
+    expect(stub.requests).toEqual([...Array(4).fill('GET /_floci/health'), 'GET /_floci/init']);
   });
 
   it('that stays DOWN times the wait out, naming the answer', async () => {
@@ -158,7 +162,7 @@ describe('a contract image', () => {
     const { controlPlane } = await waitAndStart(GCP, port);
     await late;
     expect(controlPlane.getMode()).toBe('contract');
-    expect(stub.requests).toEqual(['GET /_floci/health']);
+    expect(stub.requests).toEqual(['GET /_floci/health', 'GET /_floci/init']);
   });
 
   it('that names another cloud fails the wait with a clear message', async () => {
@@ -198,7 +202,7 @@ describe('a pre-contract image', () => {
     await floci.reset();
     await floci.reset();
     expect(stub.under('/_floci/')).toEqual(['GET /_floci/health']);
-    expect(stub.under(legacy)).toEqual([`GET ${legacy}/health`, `POST ${legacy}/state/reset`, `POST ${legacy}/state/reset`]);
+    expect(stub.under(legacy)).toEqual([`GET ${legacy}/health`, `GET ${legacy}/init`, `POST ${legacy}/state/reset`, `POST ${legacy}/state/reset`]);
   });
 
   it('keeps retrying a 404 on the legacy health path, without going back to /_floci', async () => {
@@ -208,7 +212,7 @@ describe('a pre-contract image', () => {
     const port = await stub.start();
     const { controlPlane } = await waitAndStart(GCP, port);
     expect(controlPlane.getMode()).toBe('legacy');
-    expect(stub.requests).toEqual(['GET /_floci/health', ...Array(4).fill('GET /_floci-gcp/health')]);
+    expect(stub.requests).toEqual(['GET /_floci/health', ...Array(4).fill('GET /_floci-gcp/health'), 'GET /_floci-gcp/init']);
   });
 
   it('reads the certificate from the gcp legacy path', async () => {
@@ -216,7 +220,7 @@ describe('a pre-contract image', () => {
     const port = await stub.start();
     const { started: floci } = await waitAndStart(GCP, port);
     await expect(floci.getTlsCertificate()).resolves.toBe(PEM.body);
-    expect(stub.requests).toEqual(['GET /_floci/health', 'GET /_floci-gcp/health', 'GET /_floci-gcp/tls-cert']);
+    expect(stub.requests).toEqual(['GET /_floci/health', 'GET /_floci-gcp/health', 'GET /_floci-gcp/init', 'GET /_floci-gcp/tls-cert']);
   });
 
   it('reports no certificate on an older oci, without asking it', async () => {
@@ -226,7 +230,7 @@ describe('a pre-contract image', () => {
     await expect(floci.getTlsCertificate()).rejects.toThrow(
       'TLS certificate not available: this floci-oci image predates /_floci/tls-cert',
     );
-    expect(stub.requests).toEqual(['GET /_floci/health', 'GET /_floci-oci/health']);
+    expect(stub.requests).toEqual(['GET /_floci/health', 'GET /_floci-oci/health', 'GET /_floci-oci/init']);
   });
 
   it('resets an older az on /_admin/reset (204), decided on the first reset and kept', async () => {
@@ -243,7 +247,7 @@ describe('a pre-contract image', () => {
     await floci.reset();
     await expect(floci.getTlsCertificate()).resolves.toBe(PEM.body);
     expect(stub.requests).toEqual([
-      'GET /_floci/health',
+      'GET /_floci/health', 'GET /_floci/init',
       'POST /_floci/state/reset',
       'POST /_admin/reset',
       'POST /_admin/reset',
@@ -257,7 +261,7 @@ describe('a pre-contract image', () => {
     const { controlPlane, started: floci } = await waitAndStart(AWS, port);
     await expect(floci.getTlsCertificate()).resolves.toBe(PEM.body);
     expect(controlPlane.getMode()).toBe('legacy');
-    expect(stub.requests).toEqual(['GET /_floci/health', 'GET /_floci/tls-cert', 'GET /_floci/ca.pem']);
+    expect(stub.requests).toEqual(['GET /_floci/health', 'GET /_floci/init', 'GET /_floci/tls-cert', 'GET /_floci/ca.pem']);
   });
 });
 
@@ -288,7 +292,7 @@ describe('a 503 on /_floci/health without a Floci status', () => {
       'GET /_floci-gcp/health',
       'GET /_floci/health',
       'GET /_floci-gcp/health',
-      'GET /_floci/health',
+      'GET /_floci/health', 'GET /_floci/init',
     ]);
   });
 
@@ -296,7 +300,7 @@ describe('a 503 on /_floci/health without a Floci status', () => {
     stub = new StubEmulator({ 'GET /_floci/health': (call) => (call <= 2 ? GOOGLE_503 : UP('az')) });
     const port = await stub.start();
     await waitAndStart(AZ, port);
-    expect(stub.requests).toEqual(Array(3).fill('GET /_floci/health'));
+    expect(stub.requests).toEqual([...Array(3).fill('GET /_floci/health'), 'GET /_floci/init']);
   });
 });
 
@@ -412,5 +416,35 @@ describe('pinned images', () => {
       'floci/floci-oci:0.5.0',
     ]);
     expect(pins.filter((p) => p.set === undefined)).toEqual([]);
+  });
+});
+
+
+describe('hook-aware readiness', () => {
+  it.each([AWS, AZ, GCP, OCI])('waits for $name completed.ready', async (d) => {
+    stub = new StubEmulator({
+      'GET /_floci/health': UP(d.name),
+      'GET /_floci/init': (call) => ({ status: 200, body: JSON.stringify({ completed: { ready: call > 1 } }) }),
+    });
+    await waitAndStart(d, await stub.start());
+    expect(stub.requests).toEqual(['GET /_floci/health', 'GET /_floci/init', 'GET /_floci/health', 'GET /_floci/init']);
+  });
+
+  it.each(['{', '{}', '{"ready":true}', '{"completed":{"ready":"true"}}', '{"completed":{"ready":1}}', '{"scripts":{"ready":true}}'])('rejects invalid init %s', async (body) => {
+    stub = new StubEmulator({ 'GET /_floci/health': UP('gcp'), 'GET /_floci/init': { status: 200, body } });
+    await expect(waitAndStart(GCP, await stub.start(), { timeoutMs: 50 })).rejects.toThrow('/_floci/init');
+    expect(stub.under('/_floci-gcp/')).toEqual([]);
+  });
+
+  it.each([401, 404, 500])('does not downgrade current init HTTP %s', async (status) => {
+    stub = new StubEmulator({ 'GET /_floci/health': UP('oci'), 'GET /_floci/init': { status, body: '{"completed":{"ready":true}}' } });
+    await expect(waitAndStart(OCI, await stub.start(), { timeoutMs: 50 })).rejects.toThrow('/_floci/init');
+    expect(stub.under('/_floci-oci/')).toEqual([]);
+  });
+
+  it('uses health when old Azure has no init endpoint', async () => {
+    stub = new StubEmulator({ 'GET /_floci/health': UP('az'), 'GET /_floci/init': { status: 404 } });
+    await waitAndStart(AZ, await stub.start());
+    expect(stub.requests).toEqual(['GET /_floci/health', 'GET /_floci/init']);
   });
 });

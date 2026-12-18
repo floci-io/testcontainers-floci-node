@@ -321,7 +321,8 @@ describe('base URL injection', () => {
       info: { containerRuntime: { host: '::1' } },
       container: { putArchive },
     } as never);
-    jest.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('{"status":"UP"}', { status: 200 }));
+    jest.spyOn(globalThis, 'fetch').mockImplementation(async (url) => new Response(
+      String(url).endsWith('/init') ? '{"completed":{"ready":true}}' : '{"status":"UP"}', { status: 200 }));
 
     const strategy = new ControlPlaneWait(AWS, new ControlPlane(AWS), false, {
       intervalMs: 1,

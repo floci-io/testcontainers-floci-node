@@ -84,7 +84,8 @@ Config classes translate typed parameters into `FLOCI_*` environment variables.
 
 ### Readiness
 
-`FlociBaseContainer.readinessWait()` returns a `ControlPlaneWait`, which waits for the health path over plain HTTP and, when
+`FlociBaseContainer.readinessWait()` returns a `ControlPlaneWait`, which waits for health and init
+`completed.ready` over plain HTTP (old Azure without init uses health only) and, when
 `<envPrefix>TLS_ENABLED` is `true` in the final environment (`tlsEnabled()`), over HTTPS on the same port too, with
 the certificate unchecked. All the emulators accept connections on the shared port a few hundred milliseconds before
 the HTTPS backend listens, so without the second probe the first TLS handshake after `start()` can be reset. It is
