@@ -419,8 +419,8 @@ Every container talks to its emulator's control plane at the same paths, whateve
 
 | Purpose | Path (every cloud) | Used by |
 |---|---|---|
-| Health / readiness | `GET /_floci/health` | `start()` waits for 200; a 503 (`status: DOWN`) means not ready yet |
-| Hook-aware readiness | `GET /_floci/init` (`completed.ready`) | not used yet; readiness stays on health |
+| Health / readiness | `GET /_floci/health` | `start()` first waits for 200; a 503 (`status: DOWN`) means not ready yet |
+| Hook-aware readiness | `GET /_floci/init` (`completed.ready`) | `start()` then waits for boolean `completed.ready: true`; older Azure images without init use health only |
 | State reset | `POST /_floci/state/reset` (any 2xx) | `reset()` |
 | TLS certificate | `GET /_floci/tls-cert` | `getTlsCertificate()` |
 
