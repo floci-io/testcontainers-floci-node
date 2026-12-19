@@ -1,3 +1,4 @@
+import { ENVIRONMENT_ALIASES, canonicalEnvironmentKey, compatibleEnvironment } from './EnvironmentAliases';
 import crypto from 'crypto';
 import { GenericContainer, Network, getContainerRuntimeClient } from 'testcontainers';
 import type { ExecResult, StartedNetwork, StartedTestContainer, WaitStrategy } from 'testcontainers';
@@ -118,6 +119,7 @@ export abstract class FlociBaseContainer {
 
   protected readonly image: string;
   protected readonly envVars: Record<string, string> = {};
+  private readonly explicitAliases: Record<string, string> = {};
   private readonly exposedPorts: Set<number>;
   private readonly manualExposedPorts: Set<number> = new Set();
   private readonly configuredPortServices: Map<string, ServiceConfig> = new Map();
@@ -130,7 +132,7 @@ export abstract class FlociBaseContainer {
     this.image = image ?? descriptor.defaultImage;
     this.exposedPorts = new Set([descriptor.port]);
     for (const [key, value] of Object.entries(descriptor.defaultEnv ?? {})) {
-      this.withEnv(key, value);
+      this.applyGeneratedEnv(key, value);
     }
     // Sibling containers are named after the resource; a unique namespace per container keeps
     // parallel test runs from colliding and makes leftovers attributable.
@@ -139,8 +141,20 @@ export abstract class FlociBaseContainer {
   }
 
   withEnv(key: string, value: string): this {
-    this.envVars[key] = value;
+    const canonical = canonicalEnvironmentKey(key);
+    this.validateNetworkValue(canonical, value);
+    if (ENVIRONMENT_ALIASES[canonical]) {
+      this.explicitAliases[canonical] = value;
+    }
+    Object.assign(this.envVars, compatibleEnvironment({ [canonical]: value }));
     return this;
+  }
+
+  private applyGeneratedEnv(key: string, value: string): void {
+    const canonical = canonicalEnvironmentKey(key);
+    const effective = this.explicitAliases[canonical] ?? value;
+    this.validateNetworkValue(canonical, effective);
+    Object.assign(this.envVars, compatibleEnvironment({ [canonical]: effective }));
   }
 
   withExposedPort(port: number): this {
@@ -181,11 +195,41 @@ export abstract class FlociBaseContainer {
     return dockerSocketRequired(this.descriptor, this.envVars) ? DOCKER_SOCKET : undefined;
   }
 
-  /** Create an isolated Docker network shared with the containers the emulator spawns. */
+  /**
+   * Create an isolated Docker network shared with the containers the emulator spawns.
+   * Reject conflicting explicit network settings before changing network state.
+   */
   withDedicatedNetwork(): this {
+    if (this.dedicatedNetworkName !== undefined) {
+      this.validateDedicatedNetwork();
+      return this;
+    }
+    const canonical = networkEnv(this.descriptor);
+    const legacy = ENVIRONMENT_ALIASES[canonical];
+    if (this.envVars[canonical] !== undefined || (legacy && this.envVars[legacy] !== undefined)) {
+      throw new Error('Docker network is already configured; cannot also create a dedicated network');
+    }
     const name = `floci-network-${crypto.randomBytes(4).toString('hex')}`;
     this.dedicatedNetworkName = name;
-    return this.withEnv(networkEnv(this.descriptor), name);
+    this.applyGeneratedEnv(networkEnv(this.descriptor), name);
+    return this;
+  }
+
+  private validateNetworkValue(key: string, value: string): void {
+    if (key === networkEnv(this.descriptor) && this.dedicatedNetworkName !== undefined
+        && value !== this.dedicatedNetworkName) {
+      throw new Error('Docker network setting conflicts with the dedicated network');
+    }
+  }
+
+  private validateDedicatedNetwork(): void {
+    if (this.dedicatedNetworkName === undefined) return;
+    const canonical = networkEnv(this.descriptor);
+    const legacy = ENVIRONMENT_ALIASES[canonical];
+    if (this.envVars[canonical] !== this.dedicatedNetworkName
+        || (legacy && this.envVars[legacy] !== this.dedicatedNetworkName)) {
+      throw new Error('Docker network setting conflicts with the dedicated network');
+    }
   }
 
   getDedicatedNetworkName(): string | undefined {
@@ -241,11 +285,11 @@ export abstract class FlociBaseContainer {
    * the caller has since changed with `withEnv` is left alone.
    */
   protected replaceConfigEnv(previous: ServiceConfig | undefined, next: ServiceConfig): void {
-    const before = previous ? envOf(previous) : {};
-    const after = envOf(next);
+    const before = previous ? compatibleEnvironment(envOf(previous)) : {};
+    const after = compatibleEnvironment(envOf(next));
     const defaults = this.descriptor.defaultEnv ?? {};
     for (const [key, value] of Object.entries(before)) {
-      if (key in after || this.envVars[key] !== value) {
+      if (key in after || this.envVars[key] !== value || canonicalEnvironmentKey(key) in this.explicitAliases) {
         continue;
       }
       if (key in defaults) {
@@ -255,7 +299,7 @@ export abstract class FlociBaseContainer {
       }
     }
     for (const [key, value] of Object.entries(after)) {
-      this.withEnv(key, value);
+      this.applyGeneratedEnv(key, value);
     }
   }
 
@@ -321,6 +365,7 @@ export abstract class FlociBaseContainer {
     controlPlane: ControlPlane;
     tlsEnabled: boolean;
   }> {
+    this.validateDedicatedNetwork();
     let network: StartedNetwork | undefined;
     if (this.dedicatedNetworkName) {
       const networkName = this.dedicatedNetworkName;

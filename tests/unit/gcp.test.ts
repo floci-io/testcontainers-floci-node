@@ -47,7 +47,7 @@ describe('GCP descriptor', () => {
       logLevelEnv: 'QUARKUS_LOG_CATEGORY__IO_FLOCI_GCP__LEVEL',
     });
     expect(GCP.mockSetting).toBeUndefined();
-    expect(networkEnv(GCP)).toBe('FLOCI_GCP_SERVICES_DOCKER_NETWORK');
+    expect(networkEnv(GCP)).toBe('FLOCI_GCP_DOCKER_NETWORK');
     expect(resourceNamespaceEnv(GCP)).toBe('FLOCI_GCP_DOCKER_RESOURCE_NAMESPACE');
   });
 

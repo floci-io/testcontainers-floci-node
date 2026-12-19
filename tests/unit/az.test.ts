@@ -50,7 +50,7 @@ describe('AZ descriptor', () => {
       logLevelEnv: 'QUARKUS_LOG_CATEGORY__IO_FLOCI_AZ__LEVEL',
       mockSetting: 'MOCKED',
     });
-    expect(networkEnv(AZ)).toBe('FLOCI_AZ_SERVICES_DOCKER_NETWORK');
+    expect(networkEnv(AZ)).toBe('FLOCI_AZ_DOCKER_NETWORK');
     expect(resourceNamespaceEnv(AZ)).toBe('FLOCI_AZ_DOCKER_RESOURCE_NAMESPACE');
   });
 

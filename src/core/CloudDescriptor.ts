@@ -103,7 +103,7 @@ export interface CloudDescriptor {
 
 /** Env var naming the Docker network sibling containers join. */
 export function networkEnv(d: CloudDescriptor): string {
-  return `${d.envPrefix}SERVICES_DOCKER_NETWORK`;
+  return `${d.envPrefix}DOCKER_NETWORK`;
 }
 
 /** Env var that prefixes sibling container names, keeping parallel runs apart. */
