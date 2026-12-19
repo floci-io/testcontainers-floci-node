@@ -45,7 +45,7 @@ describe('OCI descriptor', () => {
       logLevelEnv: 'QUARKUS_LOG_CATEGORY__IO_FLOCI_OCI__LEVEL',
     });
     expect(OCI.mockSetting).toBeUndefined();
-    expect(networkEnv(OCI)).toBe('FLOCI_OCI_SERVICES_DOCKER_NETWORK');
+    expect(networkEnv(OCI)).toBe('FLOCI_OCI_DOCKER_NETWORK');
     expect(resourceNamespaceEnv(OCI)).toBe('FLOCI_OCI_DOCKER_RESOURCE_NAMESPACE');
   });
 
