@@ -142,6 +142,7 @@ export abstract class FlociBaseContainer {
 
   withEnv(key: string, value: string): this {
     const canonical = canonicalEnvironmentKey(key);
+    this.validateNetworkValue(canonical, value);
     if (ENVIRONMENT_ALIASES[canonical]) {
       this.explicitAliases[canonical] = value;
     }
@@ -152,6 +153,7 @@ export abstract class FlociBaseContainer {
   private applyGeneratedEnv(key: string, value: string): void {
     const canonical = canonicalEnvironmentKey(key);
     const effective = this.explicitAliases[canonical] ?? value;
+    this.validateNetworkValue(canonical, effective);
     Object.assign(this.envVars, compatibleEnvironment({ [canonical]: effective }));
   }
 
@@ -193,12 +195,41 @@ export abstract class FlociBaseContainer {
     return dockerSocketRequired(this.descriptor, this.envVars) ? DOCKER_SOCKET : undefined;
   }
 
-  /** Create an isolated Docker network shared with the containers the emulator spawns. */
+  /**
+   * Create an isolated Docker network shared with the containers the emulator spawns.
+   * Reject conflicting explicit network settings before changing network state.
+   */
   withDedicatedNetwork(): this {
+    if (this.dedicatedNetworkName !== undefined) {
+      this.validateDedicatedNetwork();
+      return this;
+    }
+    const canonical = networkEnv(this.descriptor);
+    const legacy = ENVIRONMENT_ALIASES[canonical];
+    if (this.envVars[canonical] !== undefined || (legacy && this.envVars[legacy] !== undefined)) {
+      throw new Error('Docker network is already configured; cannot also create a dedicated network');
+    }
     const name = `floci-network-${crypto.randomBytes(4).toString('hex')}`;
     this.dedicatedNetworkName = name;
     this.applyGeneratedEnv(networkEnv(this.descriptor), name);
     return this;
+  }
+
+  private validateNetworkValue(key: string, value: string): void {
+    if (key === networkEnv(this.descriptor) && this.dedicatedNetworkName !== undefined
+        && value !== this.dedicatedNetworkName) {
+      throw new Error('Docker network setting conflicts with the dedicated network');
+    }
+  }
+
+  private validateDedicatedNetwork(): void {
+    if (this.dedicatedNetworkName === undefined) return;
+    const canonical = networkEnv(this.descriptor);
+    const legacy = ENVIRONMENT_ALIASES[canonical];
+    if (this.envVars[canonical] !== this.dedicatedNetworkName
+        || (legacy && this.envVars[legacy] !== this.dedicatedNetworkName)) {
+      throw new Error('Docker network setting conflicts with the dedicated network');
+    }
   }
 
   getDedicatedNetworkName(): string | undefined {
@@ -334,6 +365,7 @@ export abstract class FlociBaseContainer {
     controlPlane: ControlPlane;
     tlsEnabled: boolean;
   }> {
+    this.validateDedicatedNetwork();
     let network: StartedNetwork | undefined;
     if (this.dedicatedNetworkName) {
       const networkName = this.dedicatedNetworkName;
