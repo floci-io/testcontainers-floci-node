@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.5.0](https://github.com/floci-io/testcontainers-floci-node/compare/v0.4.0...v0.5.0) (2026-12-18)
+
+
+### Features
+
+* **core:** call the /_floci control plane on every cloud, with a fallback for older images ([#69](https://github.com/floci-io/testcontainers-floci-node/issues/69)) ([64149c7](https://github.com/floci-io/testcontainers-floci-node/commit/64149c7bc4ec20f103d1515f33b35a51511c19f5))
+
+
+### Bug Fixes
+
+* **aws:** mount Docker socket for EMR docker runner and set FLOCI_BASE_URL ([#74](https://github.com/floci-io/testcontainers-floci-node/issues/74)) ([ee95ae8](https://github.com/floci-io/testcontainers-floci-node/commit/ee95ae836a9244509aa9fc5e89d48f1e71a1db4e))
+* **cloudfront:** let the distribution suffix follow the partition ([#52](https://github.com/floci-io/testcontainers-floci-node/issues/52)) ([0e09303](https://github.com/floci-io/testcontainers-floci-node/commit/0e09303bf30e53e059a720df89d3201f7a3e9367))
+* **core:** wait for initialization hooks during startup ([#82](https://github.com/floci-io/testcontainers-floci-node/issues/82)) ([a5d7151](https://github.com/floci-io/testcontainers-floci-node/commit/a5d7151adc92fbb0e042f0262b461982959d35eb))
+
 ## [0.4.0](https://github.com/floci-io/testcontainers-floci-node/compare/v0.3.0...v0.4.0) (2026-10-15)
 
 
