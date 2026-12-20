@@ -1,8 +1,12 @@
 import type { StartedNetwork, StartedTestContainer } from 'testcontainers';
 import { CONTROL_PLANE, FlociBaseContainer, StartedFlociBaseContainer } from '../core';
-import type { CloudDescriptor, ControlPlane, ServiceSettingReader } from '../core';
+import type { ContainerFile, CloudDescriptor, ControlPlane, ServiceSettingReader } from '../core';
 import {
   AzServiceConfig,
+  AuthorizationConfig,
+  DeploymentsConfig,
+  ManagementGroupsConfig,
+  ResourceGraphConfig,
   AciConfig,
   AcrConfig,
   AksConfig,
@@ -120,6 +124,10 @@ export class FlociAzContainer extends FlociBaseContainer {
   constructor(image = DEFAULT_IMAGE) {
     super(AZ, image);
     const defaults: AzServiceConfig[] = [
+      new AuthorizationConfig(),
+      new DeploymentsConfig(),
+      new ManagementGroupsConfig(),
+      new ResourceGraphConfig(),
       new AciConfig(),
       new AcrConfig(),
       new AksConfig(),
@@ -290,6 +298,35 @@ export class FlociAzContainer extends FlociBaseContainer {
   withVmConfig(config: VmConfig): this { return this.setServiceConfig(config); }
 
   getVmConfig(): VmConfig { return this.serviceConfig(VmConfig); }
+
+  withAuthorizationConfig(config: AuthorizationConfig): this { return this.setServiceConfig(config); }
+
+  getAuthorizationConfig(): AuthorizationConfig { return this.serviceConfig(AuthorizationConfig); }
+
+  withDeploymentsConfig(config: DeploymentsConfig): this { return this.setServiceConfig(config); }
+
+  getDeploymentsConfig(): DeploymentsConfig { return this.serviceConfig(DeploymentsConfig); }
+
+  withManagementGroupsConfig(config: ManagementGroupsConfig): this { return this.setServiceConfig(config); }
+
+  getManagementGroupsConfig(): ManagementGroupsConfig { return this.serviceConfig(ManagementGroupsConfig); }
+
+  withResourceGraphConfig(config: ResourceGraphConfig): this { return this.setServiceConfig(config); }
+
+  getResourceGraphConfig(): ResourceGraphConfig { return this.serviceConfig(ResourceGraphConfig); }
+
+  /** Disable every registered service while retaining caller-owned environment settings. */
+  disableAllServices(): this {
+    for (const cfg of this.serviceConfigs.values()) {
+      const type = cfg.constructor as new (enabled: boolean) => AzServiceConfig;
+      this.setServiceConfig(new type(false));
+    }
+    return this;
+  }
+
+  protected extraContainerFiles(): readonly ContainerFile[] {
+    return Array.from(this.serviceConfigs.values()).flatMap(config => config.containerFiles());
+  }
 
   async start(): Promise<StartedFlociAzContainer> {
     const { container, network, controlPlane } = await this.startContainer();

@@ -10,7 +10,7 @@ export {
   tlsEnabled,
   tlsEnabledEnv,
 } from './CloudDescriptor';
-export type { BindMount, FlociContainerTarget, LogLevel, ServiceConfig } from './FlociBaseContainer';
+export type { BindMount, ContainerFile, FlociContainerTarget, LogLevel, ServiceConfig } from './FlociBaseContainer';
 export {
   DOCKER_SOCKET,
   FlociBaseContainer,

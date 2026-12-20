@@ -1,7 +1,11 @@
 export type { FlociContainerTarget, ServiceConfig } from './services';
-export type { CosmosContainerEngines, CosmosEngineStartup, SqlDataPlaneProvider } from './services';
+export type { CosmosContainerEngines, CosmosEngine, CosmosEngineSettings, CosmosEngineStartup, SqlDataPlaneProvider } from './services';
 export {
   AzServiceConfig,
+  AuthorizationConfig,
+  DeploymentsConfig,
+  ManagementGroupsConfig,
+  ResourceGraphConfig,
   AzMockableServiceConfig,
   AciConfig,
   AcrConfig,

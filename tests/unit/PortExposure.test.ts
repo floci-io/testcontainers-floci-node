@@ -72,7 +72,7 @@ describe('FlociContainer exposed ports', () => {
       .withEc2Config(new Ec2Config(true, false, 9169))
       .withElbV2Config(new ElbV2Config(true, false, [80, 443]))
       .withLambdaConfig(new LambdaConfig(true, 128, 3, false, false, 9200, 2, true));
-    expect(await startedPorts(container)).toEqual(new Set([4566, 9169, 80, 443, 9200, 9201]));
+    expect(await startedPorts(container)).toEqual(new Set([4566, 9169, 80, 443, 9200, 9201, ...Array.from({ length: 10 }, (_, i) => 30000 + i)]));
   });
 });
 

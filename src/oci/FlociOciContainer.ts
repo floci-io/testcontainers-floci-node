@@ -4,6 +4,9 @@ import { CONTROL_PLANE, FlociBaseContainer, StartedFlociBaseContainer } from '..
 import type { CloudDescriptor, ControlPlane } from '../core';
 import {
   OciServiceConfig,
+  PsqlConfig,
+  OrganizationsConfig,
+  GovernanceRulesConfig,
   FunctionsConfig,
   IdentityConfig,
   KmsConfig,
@@ -37,6 +40,7 @@ export const OCI: CloudDescriptor = {
   // Services that spawn sibling containers.
   socketServices: [
     { token: 'FUNCTIONS', mockable: true },
+    { token: 'PSQL', mockable: true },
     { token: 'OKE', mockable: true },
   ],
   defaultEnv: {
@@ -85,6 +89,9 @@ export class FlociOciContainer extends FlociBaseContainer {
   constructor(image = DEFAULT_IMAGE) {
     super(OCI, image);
     const defaults: OciServiceConfig[] = [
+      new OrganizationsConfig(),
+      new GovernanceRulesConfig(),
+      new PsqlConfig(),
       new FunctionsConfig(),
       new IdentityConfig(),
       new KmsConfig(),
@@ -184,6 +191,27 @@ export class FlociOciContainer extends FlociBaseContainer {
   withVaultConfig(config: VaultConfig): this { return this.setServiceConfig(config); }
 
   getVaultConfig(): VaultConfig { return this.serviceConfig(VaultConfig); }
+
+  withOrganizationsConfig(config: OrganizationsConfig): this { return this.setServiceConfig(config); }
+
+  getOrganizationsConfig(): OrganizationsConfig { return this.serviceConfig(OrganizationsConfig); }
+
+  withGovernanceRulesConfig(config: GovernanceRulesConfig): this { return this.setServiceConfig(config); }
+
+  getGovernanceRulesConfig(): GovernanceRulesConfig { return this.serviceConfig(GovernanceRulesConfig); }
+
+  withPsqlConfig(config: PsqlConfig): this { return this.setServiceConfig(config); }
+
+  getPsqlConfig(): PsqlConfig { return this.serviceConfig(PsqlConfig); }
+
+  /** Disable every registered service while retaining caller-owned environment settings. */
+  disableAllServices(): this {
+    for (const cfg of this.serviceConfigs.values()) {
+      const type = cfg.constructor as new (enabled: boolean) => OciServiceConfig;
+      this.setServiceConfig(new type(false));
+    }
+    return this;
+  }
 
   async start(): Promise<StartedFlociOciContainer> {
     const { container, network, controlPlane } = await this.startContainer();

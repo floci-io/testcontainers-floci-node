@@ -742,3 +742,5 @@ Floci™ is a trademark of Hector Ventura. Code is MIT-licensed; see
 [TRADEMARK.md](https://github.com/floci-io/.github/blob/main/TRADEMARK.md) for name and logo use.
 
 </div>
+
+Service configuration classes are available through the `az`, `gcp` and `oci` namespaces as well as the AWS exports. Non-AWS containers support `disableAllServices()` followed by the typed `with...Config()` methods to enable selected services. Container-backed settings include image selection, startup timeouts and sibling port ranges; those ranges configure the child containers and are not published on the emulator container. Existing positional constructor arguments keep their meaning, with additional settings appended.

@@ -39,7 +39,7 @@ import {
 
 /** A container with every service that spawns sibling containers disabled. */
 const withoutSocketServices = () =>
-  new FlociContainer()
+  new FlociContainer().disableAllServices()
     .withAthenaConfig(new AthenaConfig(false))
     .withCodeBuildConfig(new CodeBuildConfig(false))
     .withEc2Config(new Ec2Config(false))
@@ -84,7 +84,7 @@ describe('Docker socket detection', () => {
 
   it.each(AWS.socketServices.map((s) => s.token))('needs it for %s', (token) => {
     const env: Record<string, string> = { [`FLOCI_SERVICES_${token}_ENABLED`]: 'true' };
-    if (token === 'EMR' || token === 'EMRSERVERLESS') {
+    if (token === 'BATCH' || token === 'EMR' || token === 'EMRSERVERLESS') {
       env[`FLOCI_SERVICES_${token}_RUNNER_MODE`] = 'docker';
     }
     expect(dockerSocketRequired({ ...AWS, socketServices: AWS.socketServices.filter((s) => s.token === token) }, env)).toBe(true);
