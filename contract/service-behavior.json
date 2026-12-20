@@ -15,7 +15,7 @@
     "aws.rds.range-lifecycle": {
       "tier": "unit",
       "steps": [
-        "disableAll; configure enabled RDS base17000/count3 with port exposure",
+        "isolate RDS port observations; configure enabled RDS base17000/count3 with port exposure",
         "apply again",
         "disable RDS; retain explicit caller TCP port17999"
       ],

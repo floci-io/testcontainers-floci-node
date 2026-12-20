@@ -16,6 +16,7 @@ jobs:
         run: |
           python3 scripts/check-config-contract.py --self-test
           python3 scripts/check-service-parity.py --self-test
+          python3 scripts/check-service-behavior.py self-test
 
   lint:
     name: Type-check
@@ -54,7 +55,11 @@ jobs:
         run: npm ci
 
       - name: Run unit tests (no Docker required)
-        run: npm run test:unit
+        run: >-
+          python3 scripts/check-service-behavior.py run
+          --language node --results .behavior-results/unit.json
+          --native .behavior-results/jest.json --format jest
+          --execute npm run test:unit -- --json --outputFile=.behavior-results/jest.json
 
   # The suite runs on the contract images of .github/docker-images.txt; the fallback test, on the
   # pre-contract images. Each job pulls only its own '# [section]'.
@@ -103,7 +108,11 @@ jobs:
         run: awk '/^# \[/ { s = $0 } s == "# [contract]" && !/^[[:space:]]*(#|$)/' .github/docker-images.txt | xargs -n1 docker pull
 
       - name: Run unit tests
-        run: npm run test:unit
+        run: >-
+          python3 scripts/check-service-behavior.py run
+          --language node --results .behavior-results/unit.json
+          --native .behavior-results/jest.json --format jest
+          --execute npm run test:unit -- --json --outputFile=.behavior-results/jest.json
 
       - name: Run integration tests
         run: npm run test:integration -- --testPathIgnorePatterns=tests/integration/fallback
