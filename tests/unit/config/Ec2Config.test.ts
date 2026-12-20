@@ -35,7 +35,7 @@ describe('Ec2Config', () => {
     config.applyExposedPortsTo(mock);
 
     expect(mock.exposedPorts).toContain(9169);
-    expect(mock.exposedPorts).toHaveLength(1);
+    expect(mock.exposedPorts.slice(1)).toEqual(Array.from({ length: 10 }, (_, i) => 30000 + i));
   });
 
   it('exposes custom imdsPort when provided', () => {
@@ -45,7 +45,7 @@ describe('Ec2Config', () => {
     config.applyExposedPortsTo(mock);
 
     expect(mock.exposedPorts).toContain(9200);
-    expect(mock.exposedPorts).toHaveLength(1);
+    expect(mock.exposedPorts.slice(1)).toEqual(Array.from({ length: 10 }, (_, i) => 30000 + i));
   });
 
   it('does not expose ports when disabled', () => {

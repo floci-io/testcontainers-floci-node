@@ -1,8 +1,9 @@
 import type { StartedNetwork, StartedTestContainer } from 'testcontainers';
 import { CONTROL_PLANE, FlociBaseContainer, StartedFlociBaseContainer } from '../core';
-import type { CloudDescriptor, ControlPlane } from '../core';
+import type { CloudDescriptor, ContainerFile, ControlPlane } from '../core';
 import {
   GcpServiceConfig,
+  CloudBillingConfig,
   BigQueryConfig,
   CloudFunctionsConfig,
   CloudRunConfig,
@@ -53,6 +54,7 @@ export const GCP: CloudDescriptor = {
     // BigQuery starts no DuckDB sidecar when it is pointed at one that already runs.
     { token: 'BIGQUERY', mockable: true, spawnsContainers: (setting) => !setting('DUCK_URL') },
     { token: 'CLOUDRUN', mockable: true },
+    { token: 'COMPUTE', mockable: true, mockedByDefault: true },
     { token: 'CLOUDSQL', mockable: true },
     { token: 'GKE', mockable: true },
     { token: 'KAFKA', mockable: true },
@@ -84,6 +86,7 @@ export class FlociGcpContainer extends FlociBaseContainer {
   constructor(image = DEFAULT_IMAGE) {
     super(GCP, image);
     const defaults: GcpServiceConfig[] = [
+      new CloudBillingConfig(),
       new BigQueryConfig(),
       new CloudFunctionsConfig(),
       new CloudRunConfig(),
@@ -233,6 +236,23 @@ export class FlociGcpContainer extends FlociBaseContainer {
   withStsConfig(config: StsConfig): this { return this.setServiceConfig(config); }
 
   getStsConfig(): StsConfig { return this.serviceConfig(StsConfig); }
+
+  withCloudBillingConfig(config: CloudBillingConfig): this { return this.setServiceConfig(config); }
+
+  getCloudBillingConfig(): CloudBillingConfig { return this.serviceConfig(CloudBillingConfig); }
+
+  /** Disable every registered service while retaining caller-owned environment settings. */
+  disableAllServices(): this {
+    for (const cfg of this.serviceConfigs.values()) {
+      const type = cfg.constructor as new (enabled: boolean) => GcpServiceConfig;
+      this.setServiceConfig(new type(false));
+    }
+    return this;
+  }
+
+  protected extraContainerFiles(): readonly ContainerFile[] {
+    return Array.from(this.serviceConfigs.values()).flatMap(config => config.containerFiles());
+  }
 
   async start(): Promise<StartedFlociGcpContainer> {
     const { container, network, controlPlane } = await this.startContainer();

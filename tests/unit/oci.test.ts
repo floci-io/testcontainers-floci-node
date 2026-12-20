@@ -19,15 +19,17 @@ const FINGERPRINT = 'aa:bb:cc:dd:ee:ff:00:11:22:33:44:55:66:77:88:99';
 
 /** Every emulator service: token, and the mock switch's default where the service has one. */
 const SERVICES: ReadonlyArray<readonly [token: string, mockByDefault?: boolean]> = [
-  ['FUNCTIONS', false], ['IDENTITY'], ['KMS'], ['OBJECTSTORAGE'], ['OKE', false], ['QUEUE'], ['STREAMING'], ['VAULT'],
+  ['ORGANIZATIONS'], ['GOVERNANCERULES'],
+  ['PSQL', false], ['FUNCTIONS', false], ['IDENTITY'], ['KMS'], ['OBJECTSTORAGE'], ['OKE', false], ['QUEUE'], ['STREAMING'], ['VAULT'],
 ];
-const SOCKET_TOKENS = ['FUNCTIONS', 'OKE'];
+const SOCKET_TOKENS = ['FUNCTIONS', 'OKE', 'PSQL'];
 
 const env = (c: FlociOciContainer) => (c as unknown as { envVars: Record<string, string> }).envVars;
 
 /** A container with every service that needs the socket by default mocked. */
 const withoutSocketServices = () =>
   new FlociOciContainer()
+    .withPsqlConfig(new oci.PsqlConfig(true, true))
     .withFunctionsConfig(new oci.FunctionsConfig(true, true))
     .withOkeConfig(new oci.OkeConfig(true, true));
 
@@ -133,6 +135,10 @@ describe('OCI service configs', () => {
     expect(written(new oci.FunctionsConfig())).toEqual({
       FLOCI_OCI_SERVICES_FUNCTIONS_ENABLED: 'true',
       FLOCI_OCI_SERVICES_FUNCTIONS_MOCK: 'false',
+      FLOCI_OCI_SERVICES_FUNCTIONS_SERVER_IMAGE: 'fnproject/fnserver:latest',
+      FLOCI_OCI_SERVICES_FUNCTIONS_SERVER_BASE_PORT: '8085',
+      FLOCI_OCI_SERVICES_FUNCTIONS_SERVER_MAX_PORT: '8094',
+      FLOCI_OCI_SERVICES_FUNCTIONS_STARTUP_TIMEOUT_SECONDS: '120',
     });
     expect(written(new oci.FunctionsConfig(true, true)).FLOCI_OCI_SERVICES_FUNCTIONS_MOCK).toBe('true');
     expect(written(new oci.QueueConfig())).toEqual({ FLOCI_OCI_SERVICES_QUEUE_ENABLED: 'true' });
@@ -223,6 +229,7 @@ describe('OCI Docker socket detection', () => {
   it('skips it when every container-backed service is mocked or disabled', () => {
     expect(withoutSocketServices().getDockerSocketMount()).toBeUndefined();
     const disabled = new FlociOciContainer()
+      .withPsqlConfig(new oci.PsqlConfig(false))
       .withFunctionsConfig(new oci.FunctionsConfig(false))
       .withOkeConfig(new oci.OkeConfig(false));
     expect(disabled.getDockerSocketMount()).toBeUndefined();

@@ -1,6 +1,7 @@
 export type { FlociContainerTarget, ServiceConfig } from './services';
 export {
   GcpServiceConfig,
+  CloudBillingConfig,
   GcpMockableServiceConfig,
   BigQueryConfig,
   CloudFunctionsConfig,

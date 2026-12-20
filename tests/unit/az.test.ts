@@ -15,6 +15,7 @@ const SOCKET = '/var/run/docker.sock';
 
 /** Every emulator service: token, and the mock switch's default where the service has one. */
 const SERVICES: ReadonlyArray<readonly [token: string, mockedByDefault?: boolean]> = [
+  ['AUTHORIZATION'], ['DEPLOYMENTS'], ['MANAGEMENT_GROUPS'], ['RESOURCE_GRAPH'],
   ['ACI', true], ['ACR', false], ['AKS', false], ['APIM'], ['APP_CONFIG'], ['ARM'], ['BLOB'],
   ['CONTAINER_APPS', true], ['COSMOS', false], ['EMAIL'], ['ENTRA'], ['EVENT_GRID'], ['EVENT_HUB', false],
   ['FUNCTIONS', false], ['GRAPH'], ['KEY_VAULT'], ['MANAGED_IDENTITY'], ['MARIA_DB', false], ['MONITOR'],
@@ -126,6 +127,12 @@ describe('Azure service configs', () => {
     expect(written(new az.ServiceBusConfig())).toEqual({
       FLOCI_AZ_SERVICES_SERVICE_BUS_ENABLED: 'true',
       FLOCI_AZ_SERVICES_SERVICE_BUS_MOCKED: 'true',
+      FLOCI_AZ_SERVICES_SERVICE_BUS_START_ON_BOOT: 'false',
+      FLOCI_AZ_SERVICES_SERVICE_BUS_AMQP_PORT: '5673',
+      FLOCI_AZ_SERVICES_SERVICE_BUS_AMQP_TLS_PORT: '5674',
+      FLOCI_AZ_SERVICES_SERVICE_BUS_ARTEMIS_IMAGE: 'apache/artemis:2.57.0',
+      FLOCI_AZ_SERVICES_SERVICE_BUS_MAX_DELIVERY_COUNT: '10',
+      FLOCI_AZ_SERVICES_SERVICE_BUS_LOCK_DURATION_SECONDS: '60',
     });
     expect(written(new az.ServiceBusConfig(true, false)).FLOCI_AZ_SERVICES_SERVICE_BUS_MOCKED).toBe('false');
     expect(written(new az.KeyVaultConfig())).toEqual({ FLOCI_AZ_SERVICES_KEY_VAULT_ENABLED: 'true' });
@@ -136,6 +143,9 @@ describe('Azure service configs', () => {
       FLOCI_AZ_SERVICES_COSMOS_ENABLED: 'true',
       FLOCI_AZ_SERVICES_COSMOS_MOCKED: 'false',
       FLOCI_AZ_SERVICES_COSMOS_ENGINES_STARTUP: 'on-demand',
+      FLOCI_AZ_SERVICES_COSMOS_ENGINES_DEFAULT_API: 'nosql',
+      FLOCI_AZ_SERVICES_COSMOS_ENGINES_NOSQL_ENABLED: 'false',
+      FLOCI_AZ_SERVICES_COSMOS_ENGINES_TABLE_ENABLED: 'false',
       FLOCI_AZ_SERVICES_COSMOS_ENGINES_MONGODB_ENABLED: 'false',
       FLOCI_AZ_SERVICES_COSMOS_ENGINES_POSTGRESQL_ENABLED: 'false',
       FLOCI_AZ_SERVICES_COSMOS_ENGINES_CASSANDRA_ENABLED: 'false',
@@ -151,10 +161,18 @@ describe('Azure service configs', () => {
     expect(written(new az.SqlConfig())).toEqual({
       FLOCI_AZ_SERVICES_SQL_ENABLED: 'true',
       FLOCI_AZ_SERVICES_SQL_ACCEPT_EULA: 'N',
+      FLOCI_AZ_SERVICES_SQL_IMAGE: 'mcr.microsoft.com/mssql/server:2025-latest',
+      FLOCI_AZ_SERVICES_SQL_SA_PASSWORD: 'FlociAz_Strong123!',
+      FLOCI_AZ_SERVICES_SQL_STARTUP_TIMEOUT_SECONDS: '60',
+      FLOCI_AZ_SERVICES_SQL_DEFAULT_PORT: '0',
     });
     expect(written(new az.SqlConfig(true, 'managed', 'Y'))).toEqual({
       FLOCI_AZ_SERVICES_SQL_ENABLED: 'true',
       FLOCI_AZ_SERVICES_SQL_ACCEPT_EULA: 'Y',
+      FLOCI_AZ_SERVICES_SQL_IMAGE: 'mcr.microsoft.com/mssql/server:2025-latest',
+      FLOCI_AZ_SERVICES_SQL_SA_PASSWORD: 'FlociAz_Strong123!',
+      FLOCI_AZ_SERVICES_SQL_STARTUP_TIMEOUT_SECONDS: '60',
+      FLOCI_AZ_SERVICES_SQL_DEFAULT_PORT: '0',
       FLOCI_AZ_SERVICES_SQL_DATA_PLANE_PROVIDER: 'managed',
     });
   });

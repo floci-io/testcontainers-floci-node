@@ -15,7 +15,8 @@ const SOCKET = '/var/run/docker.sock';
 
 /** Every emulator service: token, and the mock switch's default where the service has one. */
 const SERVICES: ReadonlyArray<readonly [token: string, mockByDefault?: boolean]> = [
-  ['BIGQUERY', false], ['CLOUDFUNCTIONS'], ['CLOUDRUN', false], ['CLOUDSQL', false], ['CLOUDTASKS'], ['COMPUTE'],
+  ['CLOUDBILLING'],
+  ['BIGQUERY', false], ['CLOUDFUNCTIONS'], ['CLOUDRUN', false], ['CLOUDSQL', false], ['CLOUDTASKS'], ['COMPUTE', true],
   ['DATASTORE'], ['EVENTARC'], ['FIREBASEAUTH'], ['FIRESTORE'], ['GCS'], ['GKE', false], ['IAM'],
   ['IAMCREDENTIALS'], ['KAFKA', false], ['KMS'], ['LOGGING'], ['MONITORING'], ['PUBSUB'], ['RESOURCEMANAGER'],
   ['SCHEDULER'], ['SECRETMANAGER'], ['SERVICEUSAGE'], ['STS'],
@@ -72,7 +73,7 @@ describe('FlociGcpContainer', () => {
       QUARKUS_LOG_CATEGORY__IO_FLOCI_GCP__LEVEL: 'WARN',
     });
     // The emulator's default, `host`, already advertises a host-reachable cluster endpoint.
-    expect(env(c).FLOCI_GCP_SERVICES_GKE_ENDPOINT_MODE).toBeUndefined();
+    expect(env(c).FLOCI_GCP_SERVICES_GKE_ENDPOINT_MODE).toBe('host');
     expect(c.withEnv('FLOCI_GCP_TLS_HTTPS_PORT', '8443')).toBe(c);
     expect(env(c).FLOCI_GCP_TLS_HTTPS_PORT).toBe('8443');
   });
@@ -131,6 +132,13 @@ describe('GCP service configs', () => {
     expect(written(new gcp.CloudSqlConfig())).toEqual({
       FLOCI_GCP_SERVICES_CLOUDSQL_ENABLED: 'true',
       FLOCI_GCP_SERVICES_CLOUDSQL_MOCK: 'false',
+      FLOCI_GCP_SERVICES_CLOUDSQL_POSTGRES15_IMAGE: 'postgres:15.18-alpine',
+      FLOCI_GCP_SERVICES_CLOUDSQL_POSTGRES16_IMAGE: 'postgres:16.14-alpine',
+      FLOCI_GCP_SERVICES_CLOUDSQL_POSTGRES17_IMAGE: 'postgres:17.10-alpine',
+      FLOCI_GCP_SERVICES_CLOUDSQL_POSTGRES18_IMAGE: 'postgres:18.4-alpine',
+      FLOCI_GCP_SERVICES_CLOUDSQL_MYSQL80_IMAGE: 'mysql:8.0.46',
+      FLOCI_GCP_SERVICES_CLOUDSQL_MYSQL84_IMAGE: 'mysql:8.4.11',
+      FLOCI_GCP_SERVICES_CLOUDSQL_STARTUP_TIMEOUT_SECONDS: '90',
     });
     expect(written(new gcp.CloudSqlConfig(true, true)).FLOCI_GCP_SERVICES_CLOUDSQL_MOCK).toBe('true');
     expect(written(new gcp.PubSubConfig())).toEqual({ FLOCI_GCP_SERVICES_PUBSUB_ENABLED: 'true' });
@@ -268,7 +276,7 @@ describe('GCP Docker socket detection', () => {
     /** Each mockable service in every state that matters to the socket, as a config. */
     const variants: gcp.GcpServiceConfig[] = [true, false].flatMap((enabled) => [true, false].flatMap((mock) => [
       new gcp.BigQueryConfig(enabled, mock), new gcp.CloudRunConfig(enabled, mock), new gcp.CloudSqlConfig(enabled, mock),
-      new gcp.GkeConfig(enabled, mock), new gcp.KafkaConfig(enabled, mock),
+      new gcp.GkeConfig(enabled, mock), new gcp.KafkaConfig(enabled, mock), new gcp.ComputeConfig(enabled, mock),
     ]));
 
     it('covers every config that declares a socket need', () => {
@@ -289,10 +297,10 @@ describe('GCP Docker socket detection', () => {
       }
     });
 
-    it('has no service that is mocked by default', () => {
-      expect(GCP.socketServices.filter((s) => s.mockedByDefault)).toEqual([]);
+    it('mocks Compute by default without hiding its optional socket need', () => {
+      expect(GCP.socketServices.filter((s) => s.mockedByDefault).map(s => s.token)).toEqual(['COMPUTE']);
       expect(new FlociGcpContainer().getServiceConfigs()
-        .filter((cfg) => cfg instanceof gcp.GcpMockableServiceConfig && cfg.mock)).toEqual([]);
+        .filter((cfg) => cfg instanceof gcp.GcpMockableServiceConfig && cfg.mock).map(cfg => cfg.token)).toEqual(['COMPUTE']);
     });
   });
 

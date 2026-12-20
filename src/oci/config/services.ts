@@ -96,14 +96,75 @@ export class StreamingConfig extends OciServiceConfig {
 
 /** Functions. Runs an Fn Project server in a sibling container unless mocked. */
 export class FunctionsConfig extends OciMockableServiceConfig {
-  constructor(enabled: boolean = true, mock: boolean = false) {
+  constructor(enabled: boolean = true, mock: boolean = false,
+    readonly serverImage: string = 'fnproject/fnserver:latest',
+    readonly serverBasePort: number = 8085,
+    readonly serverPortsCount: number = 10,
+    readonly startupTimeoutSeconds: number = 120) {
     super('FUNCTIONS', enabled, mock);
+  }
+
+  protected applySettingsTo(set: (setting: string, value: string) => void): void {
+    super.applySettingsTo(set);
+    set('SERVER_IMAGE', this.serverImage);
+    set('SERVER_BASE_PORT', String(this.serverBasePort));
+    set('SERVER_MAX_PORT', String(this.serverBasePort + this.serverPortsCount - 1));
+    set('STARTUP_TIMEOUT_SECONDS', String(this.startupTimeoutSeconds));
   }
 }
 
 /** Kubernetes Engine (OKE). Runs k3s in a sibling container unless mocked. */
 export class OkeConfig extends OciMockableServiceConfig {
-  constructor(enabled: boolean = true, mock: boolean = false) {
+  constructor(enabled: boolean = true, mock: boolean = false,
+    readonly defaultImage: string = 'rancher/k3s:v1.30.1-k3s1',
+    readonly apiServerBasePort: number = 6443,
+    readonly apiServerPortsCount: number = 10,
+    readonly kubeconfigAuth: 'exec' | 'token' = 'exec',
+    readonly endpointMode: 'host' | 'network' = 'host',
+    readonly readyTimeoutSeconds: number = 300) {
     super('OKE', enabled, mock);
+  }
+
+  protected applySettingsTo(set: (setting: string, value: string) => void): void {
+    super.applySettingsTo(set);
+    set('DEFAULT_IMAGE', this.defaultImage);
+    set('API_SERVER_BASE_PORT', String(this.apiServerBasePort));
+    set('API_SERVER_MAX_PORT', String(this.apiServerBasePort + this.apiServerPortsCount - 1));
+    set('KUBECONFIG_AUTH', this.kubeconfigAuth);
+    set('ENDPOINT_MODE', this.endpointMode);
+    set('READY_TIMEOUT_SECONDS', String(this.readyTimeoutSeconds));
+  }
+}
+
+/** Organizations service configuration. */
+export class OrganizationsConfig extends OciServiceConfig {
+  constructor(enabled: boolean = true) {
+    super('ORGANIZATIONS', enabled);
+  }
+}
+
+/** GovernanceRules service configuration. */
+export class GovernanceRulesConfig extends OciServiceConfig {
+  constructor(enabled: boolean = true) {
+    super('GOVERNANCERULES', enabled);
+  }
+}
+
+/** OCI Database with PostgreSQL. Port range belongs to sibling database containers. */
+export class PsqlConfig extends OciMockableServiceConfig {
+  constructor(enabled: boolean = true, mock: boolean = false,
+    readonly image: string = 'postgres:{major}-alpine',
+    readonly basePort: number = 15432,
+    readonly portsCount: number = 10,
+    readonly readyTimeoutSeconds: number = 120) {
+    super('PSQL', enabled, mock);
+  }
+
+  protected applySettingsTo(set: (setting: string, value: string) => void): void {
+    super.applySettingsTo(set);
+    set('IMAGE', this.image);
+    set('BASE_PORT', String(this.basePort));
+    set('MAX_PORT', String(this.basePort + this.portsCount - 1));
+    set('READY_TIMEOUT_SECONDS', String(this.readyTimeoutSeconds));
   }
 }

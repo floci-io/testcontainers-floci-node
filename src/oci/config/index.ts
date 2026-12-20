@@ -1,6 +1,9 @@
 export type { FlociContainerTarget, ServiceConfig } from './services';
 export {
   OciServiceConfig,
+  PsqlConfig,
+  OrganizationsConfig,
+  GovernanceRulesConfig,
   OciMockableServiceConfig,
   FunctionsConfig,
   IdentityConfig,

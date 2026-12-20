@@ -29,10 +29,28 @@ export type LogLevel = 'TRACE' | 'DEBUG' | 'INFO' | 'WARN' | 'ERROR';
 
 const LOG_LEVELS: LogLevel[] = ['TRACE', 'DEBUG', 'INFO', 'WARN', 'ERROR'];
 
+/** File paths whose explicit caller values must survive typed config replacement. */
+export const OWNED_FILE_ENV_KEYS: ReadonlySet<string> = new Set([
+  'FLOCI_GCP_SERVICES_COMPUTE_IMAGE_CATALOG_PATH',
+  'FLOCI_AZ_SERVICES_ENTRA_SEED_FILE',
+  'FLOCI_AZ_SERVICES_SERVICE_BUS_TOPOLOGY_FILE',
+  'FLOCI_SERVICES_EC2_IMAGE_CATALOG_PATH',
+  'FLOCI_SERVICES_STEPFUNCTIONS_MOCK_CONFIG_FILE',
+]);
+
 /** What a service config writes into: env vars and, for some services, exposed ports. */
 export interface FlociContainerTarget {
   withEnv(key: string, value: string): unknown;
   withExposedPort(port: number): unknown;
+  /** Final TLS mode, used for listeners that exist only while TLS is enabled. */
+  isTlsEnabled?(): boolean;
+}
+
+/** An owned configuration file copied into the emulator before startup. */
+export interface ContainerFile {
+  readonly content: string;
+  readonly target: string;
+  readonly envKey: string;
 }
 
 /** A per-service config: writes its env vars, and exposes ports when the service needs them. */
@@ -120,6 +138,7 @@ export abstract class FlociBaseContainer {
   protected readonly image: string;
   protected readonly envVars: Record<string, string> = {};
   private readonly explicitAliases: Record<string, string> = {};
+  private readonly explicitFilePaths: Record<string, string> = {};
   private readonly exposedPorts: Set<number>;
   private readonly manualExposedPorts: Set<number> = new Set();
   private readonly configuredPortServices: Map<string, ServiceConfig> = new Map();
@@ -143,6 +162,9 @@ export abstract class FlociBaseContainer {
   withEnv(key: string, value: string): this {
     const canonical = canonicalEnvironmentKey(key);
     this.validateNetworkValue(canonical, value);
+    if (OWNED_FILE_ENV_KEYS.has(canonical)) {
+      this.explicitFilePaths[canonical] = value;
+    }
     if (ENVIRONMENT_ALIASES[canonical]) {
       this.explicitAliases[canonical] = value;
     }
@@ -152,7 +174,7 @@ export abstract class FlociBaseContainer {
 
   private applyGeneratedEnv(key: string, value: string): void {
     const canonical = canonicalEnvironmentKey(key);
-    const effective = this.explicitAliases[canonical] ?? value;
+    const effective = this.explicitFilePaths[canonical] ?? this.explicitAliases[canonical] ?? value;
     this.validateNetworkValue(canonical, effective);
     Object.assign(this.envVars, compatibleEnvironment({ [canonical]: effective }));
   }
@@ -272,6 +294,7 @@ export abstract class FlociBaseContainer {
     const target: FlociContainerTarget = {
       withEnv: (key, value) => this.withEnv(key, value),
       withExposedPort: (port) => this.exposedPorts.add(port),
+      isTlsEnabled: () => tlsEnabled(this.descriptor, this.envVars),
     };
     for (const config of this.configuredPortServices.values()) {
       config.applyExposedPortsTo(target);
@@ -286,10 +309,14 @@ export abstract class FlociBaseContainer {
    */
   protected replaceConfigEnv(previous: ServiceConfig | undefined, next: ServiceConfig): void {
     const before = previous ? compatibleEnvironment(envOf(previous)) : {};
+    for (const key of OWNED_FILE_ENV_KEYS) {
+      if (this.envVars[key] === undefined) delete this.explicitFilePaths[key];
+      else if (key in before && this.envVars[key] !== before[key]) this.explicitFilePaths[key] = this.envVars[key];
+    }
     const after = compatibleEnvironment(envOf(next));
     const defaults = this.descriptor.defaultEnv ?? {};
     for (const [key, value] of Object.entries(before)) {
-      if (key in after || this.envVars[key] !== value || canonicalEnvironmentKey(key) in this.explicitAliases) {
+      if (key in after || this.envVars[key] !== value || canonicalEnvironmentKey(key) in this.explicitAliases || key in this.explicitFilePaths) {
         continue;
       }
       if (key in defaults) {
@@ -304,6 +331,8 @@ export abstract class FlociBaseContainer {
   }
 
   /** Extra bind mounts a cloud needs besides the Docker socket (e.g. persistent storage). */
+  protected extraContainerFiles(): readonly ContainerFile[] { return []; }
+
   protected extraBindMounts(): BindMount[] {
     return [];
   }
@@ -366,6 +395,7 @@ export abstract class FlociBaseContainer {
     tlsEnabled: boolean;
   }> {
     this.validateDedicatedNetwork();
+    this.refreshExposedPorts();
     let network: StartedNetwork | undefined;
     if (this.dedicatedNetworkName) {
       const networkName = this.dedicatedNetworkName;
@@ -389,6 +419,8 @@ export abstract class FlociBaseContainer {
       .withEnvironment(env)
       .withBindMounts(bindMounts)
       .withWaitStrategy(this.readinessWait(env, controlPlane, baseUrlInjection));
+    const files = this.extraContainerFiles().filter(file => env[file.envKey] === file.target && !(file.envKey in this.explicitFilePaths));
+    if (files.length) container = container.withCopyContentToContainer(files.map(({ content, target }) => ({ content, target })));
     if (network) {
       container = container.withNetwork(network);
     }
