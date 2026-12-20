@@ -9,3 +9,6 @@ coverage/
 /local/
 
 .kiro
+
+# Behavioral test observations and native execution reports.
+/.behavior-results/
