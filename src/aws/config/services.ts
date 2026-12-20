@@ -241,7 +241,7 @@ export class Ec2Config implements ServiceConfig {
     readonly sshPortRangeEnd: number = 2299,
     readonly publishSecurityGroupPorts: boolean = true,
     readonly appPortRangeStart: number = 30000,
-    readonly maxPublishedPortsPerInstance: number = 2,
+    readonly maxPublishedPortsPerInstance: number = 20,
     readonly socatImage: string = "alpine/socat",
     readonly awsFaithfulPrivateIp: boolean = false,
     readonly containerIpsRoutable?: boolean,
@@ -1041,14 +1041,12 @@ export class StepFunctionsConfig implements ServiceConfig {
 
   applyEnvVarsTo(c: FlociContainerTarget): void {
     if (this.enabled) {
-    }
-    if (this.enabled) {
       c.withEnv('FLOCI_SERVICES_STEPFUNCTIONS_ALLOW_PLAINTEXT_HTTP', String(this.allowPlaintextHttp));
       if (this.mockConfigFile !== undefined) c.withEnv('FLOCI_SERVICES_STEPFUNCTIONS_MOCK_CONFIG_FILE', this.mockConfigFile);
       c.withEnv('FLOCI_SERVICES_STEPFUNCTIONS_MAX_WAIT_SECONDS', String(this.maxWaitSeconds));
+      if (this.mockConfig !== undefined) c.withEnv('FLOCI_SERVICES_STEPFUNCTIONS_MOCK_CONFIG_FILE', '/tmp/floci-testcontainers/stepfunctions-mock.json');
     }
     c.withEnv('FLOCI_SERVICES_STEPFUNCTIONS_ENABLED', String(this.enabled));
-    if (this.enabled && this.mockConfig !== undefined) c.withEnv('FLOCI_SERVICES_STEPFUNCTIONS_MOCK_CONFIG_FILE', '/tmp/floci-testcontainers/stepfunctions-mock.json');
   }
 
   applyExposedPortsTo(_c: FlociContainerTarget): void {}

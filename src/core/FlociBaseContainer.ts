@@ -29,6 +29,15 @@ export type LogLevel = 'TRACE' | 'DEBUG' | 'INFO' | 'WARN' | 'ERROR';
 
 const LOG_LEVELS: LogLevel[] = ['TRACE', 'DEBUG', 'INFO', 'WARN', 'ERROR'];
 
+/** File paths whose explicit caller values must survive typed config replacement. */
+export const OWNED_FILE_ENV_KEYS: ReadonlySet<string> = new Set([
+  'FLOCI_GCP_SERVICES_COMPUTE_IMAGE_CATALOG_PATH',
+  'FLOCI_AZ_SERVICES_ENTRA_SEED_FILE',
+  'FLOCI_AZ_SERVICES_SERVICE_BUS_TOPOLOGY_FILE',
+  'FLOCI_SERVICES_EC2_IMAGE_CATALOG_PATH',
+  'FLOCI_SERVICES_STEPFUNCTIONS_MOCK_CONFIG_FILE',
+]);
+
 /** What a service config writes into: env vars and, for some services, exposed ports. */
 export interface FlociContainerTarget {
   withEnv(key: string, value: string): unknown;
@@ -153,8 +162,7 @@ export abstract class FlociBaseContainer {
   withEnv(key: string, value: string): this {
     const canonical = canonicalEnvironmentKey(key);
     this.validateNetworkValue(canonical, value);
-    if (['FLOCI_GCP_SERVICES_COMPUTE_IMAGE_CATALOG_PATH', 'FLOCI_AZ_SERVICES_ENTRA_SEED_FILE',
-      'FLOCI_AZ_SERVICES_SERVICE_BUS_TOPOLOGY_FILE', 'FLOCI_SERVICES_EC2_IMAGE_CATALOG_PATH', 'FLOCI_SERVICES_STEPFUNCTIONS_MOCK_CONFIG_FILE'].includes(canonical)) {
+    if (OWNED_FILE_ENV_KEYS.has(canonical)) {
       this.explicitFilePaths[canonical] = value;
     }
     if (ENVIRONMENT_ALIASES[canonical]) {
@@ -301,8 +309,7 @@ export abstract class FlociBaseContainer {
    */
   protected replaceConfigEnv(previous: ServiceConfig | undefined, next: ServiceConfig): void {
     const before = previous ? compatibleEnvironment(envOf(previous)) : {};
-    for (const key of ['FLOCI_GCP_SERVICES_COMPUTE_IMAGE_CATALOG_PATH', 'FLOCI_AZ_SERVICES_ENTRA_SEED_FILE',
-      'FLOCI_AZ_SERVICES_SERVICE_BUS_TOPOLOGY_FILE', 'FLOCI_SERVICES_EC2_IMAGE_CATALOG_PATH', 'FLOCI_SERVICES_STEPFUNCTIONS_MOCK_CONFIG_FILE']) {
+    for (const key of OWNED_FILE_ENV_KEYS) {
       if (this.envVars[key] === undefined) delete this.explicitFilePaths[key];
       else if (key in before && this.envVars[key] !== before[key]) this.explicitFilePaths[key] = this.envVars[key];
     }

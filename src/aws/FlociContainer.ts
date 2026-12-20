@@ -363,6 +363,7 @@ export class FlociContainer extends FlociBaseContainer {
   private tlsConfig = new TlsConfig();
   private storageConfig?: StorageConfig;
   private duckDbConfig = new DuckDbConfig();
+  private duckImageOwner: 'athena' | 'duck' = 'duck';
 
   constructor(image = DEFAULT_IMAGE) {
     super(AWS, image);
@@ -432,7 +433,17 @@ export class FlociContainer extends FlociBaseContainer {
   getAppConfigDataConfig(): AppConfigDataConfig { return this.appConfigDataConfig; }
 
   withAthenaConfig(config: AthenaConfig): this {
-    this.replaceConfigEnv(this.athenaConfig, config);
+    // Athena's legacy image argument configures the shared Duck backend. Replacing
+    // Athena must not remove a later DuckDbConfig, even when both images are equal.
+    const previous = this.duckImageOwner === 'athena' ? this.athenaConfig
+      : new AthenaConfig(this.athenaConfig.enabled, this.athenaConfig.mock);
+    this.replaceConfigEnv(previous, config);
+    if (config.enabled && config.defaultImage !== undefined) {
+      this.duckImageOwner = 'athena';
+    } else if (this.envVars.FLOCI_SERVICES_DUCK_DEFAULT_IMAGE === undefined) {
+      this.withEnv('FLOCI_SERVICES_DUCK_DEFAULT_IMAGE', this.duckDbConfig.defaultImage);
+      this.duckImageOwner = 'duck';
+    }
     this.athenaConfig = config;
     return this;
   }
@@ -845,6 +856,7 @@ export class FlociContainer extends FlociBaseContainer {
   withDuckDbConfig(config: DuckDbConfig): this {
     this.replaceConfigEnv(this.duckDbConfig, config);
     this.duckDbConfig = config;
+    this.duckImageOwner = 'duck';
     return this;
   }
 

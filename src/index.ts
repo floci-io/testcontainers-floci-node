@@ -145,6 +145,7 @@ export {
 // Shared core: the base every cloud module builds on.
 export type {
   BindMount,
+  ContainerFile,
   CloudDescriptor,
   ControlPlaneMode,
   ControlPlanePaths,

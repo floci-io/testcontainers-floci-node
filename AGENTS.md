@@ -343,3 +343,10 @@ If behavior is unclear:
 4. Prefer consistency with the existing Node.js patterns in this repo
 
 If a task would require breaking the public API, stop and surface the tradeoffs.
+
+### EC2 ingress publication limit
+
+`Ec2Config.maxPublishedPortsPerInstance` defaults to 20, matching the emulator
+configuration rather than Java's bounded test fixture default of 2. This limit
+controls which security-group ingress rules are eligible for forwarding; it does
+not expand the separate application port range exposed by this module.
