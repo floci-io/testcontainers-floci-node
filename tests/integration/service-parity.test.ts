@@ -1,5 +1,6 @@
 import type { PipelinePolicy } from '@azure/core-rest-pipeline';
 import { ResourceManagementClient } from '@azure/arm-resources';
+import { DeploymentsClient } from '@azure/arm-resourcesdeployments';
 import { AuthorizationManagementClient } from '@azure/arm-authorization';
 import { ManagementGroupsAPI } from '@azure/arm-managementgroups';
 import { ResourceGraphClient } from '@azure/arm-resourcegraph';
@@ -50,7 +51,9 @@ describe('ported Azure service configurations (SDK integration)', () => {
 
   it('deploys a template and queries the resource group through the SDKs', async () => {
     await resources.resourceGroups.createOrUpdate('tc-parity-rg', { location: 'eastus' });
-    const deployment = await resources.deployments.beginCreateOrUpdateAndWait('tc-parity-rg', 'empty', {
+    // @azure/arm-resources 8 moved deployments to their own package
+    const deployments = new DeploymentsClient(credential, floci.getSubscriptionId(), options);
+    const deployment = await deployments.deployments.createOrUpdate('tc-parity-rg', 'empty', {
       properties: { mode: 'Incremental', template: {
         $schema: 'https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#',
         contentVersion: '1.0.0.0', resources: [], outputs: { message: { type: 'string', value: 'hello parity' } },
