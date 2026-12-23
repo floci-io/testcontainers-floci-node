@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.6.0](https://github.com/floci-io/testcontainers-floci-node/compare/v0.5.0...v0.6.0) (2026-12-23)
+
+
+### Features
+
+* expand typed service configuration across clouds ([#85](https://github.com/floci-io/testcontainers-floci-node/issues/85)) ([a40a314](https://github.com/floci-io/testcontainers-floci-node/commit/a40a3149bd8e9ea992b35d9f91cf8e0618fc0795))
+
+
+### Bug Fixes
+
+* **config:** preserve canonical settings and legacy overrides ([66de30c](https://github.com/floci-io/testcontainers-floci-node/commit/66de30cd10be709eca9e9bdd7369634cefce6969))
+* **core:** reject conflicting dedicated network settings ([d90a376](https://github.com/floci-io/testcontainers-floci-node/commit/d90a3766e734a993108a1a971058bb3231cf69e0))
+
 ## [0.5.0](https://github.com/floci-io/testcontainers-floci-node/compare/v0.4.0...v0.5.0) (2026-12-18)
 
 
