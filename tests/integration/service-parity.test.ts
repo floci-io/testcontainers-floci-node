@@ -60,7 +60,7 @@ describe('ported Azure service configurations (SDK integration)', () => {
       } },
     });
     expect(deployment.properties?.provisioningState).toBe('Succeeded');
-    const graph = new ResourceGraphClient(credential, { baseUri: floci.getEndpoint() });
+    const graph = new ResourceGraphClient(credential, options);
     const result = await graph.resources({ subscriptions: [floci.getSubscriptionId()],
       query: "resourcecontainers | where name == 'tc-parity-rg' | project name, location" });
     expect(result.totalRecords).toBe(1);
