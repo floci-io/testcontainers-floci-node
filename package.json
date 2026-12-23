@@ -63,7 +63,7 @@
     "@azure/arm-resourcesdeployments": "2.0.0",
     "@azure/storage-blob": "~12.34.0",
     "@azure/storage-queue": "~12.32.0",
-    "@google-cloud/billing": "5.1.2",
+    "@google-cloud/billing": "6.3.1",
     "@google-cloud/pubsub": "^6.3.2",
     "@google-cloud/storage": "^9.0.0",
     "@types/jest": "^30.0.0",
