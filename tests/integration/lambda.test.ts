@@ -1,88 +1,47 @@
-import {
-  LambdaClient,
-  CreateFunctionCommand,
-  ListFunctionsCommand,
-} from '@aws-sdk/client-lambda';
-import {
-  IAMClient,
-  CreateRoleCommand,
-} from '@aws-sdk/client-iam';
-import { FlociContainer, StartedFlociContainer } from '../../src';
+import { LambdaClient, CreateFunctionCommand, GetFunctionConfigurationCommand, InvokeCommand, DeleteFunctionCommand, waitUntilFunctionActiveV2 } from '@aws-sdk/client-lambda';
+import { FlociContainer, LambdaConfig } from '../../src';
 import { TEST_IMAGE } from './images';
 
-describe('Lambda (integration)', () => {
-  let floci: StartedFlociContainer;
-  let lambda: LambdaClient;
-  let iam: IAMClient;
+// ZIP contains index.mjs: handler echoes the payload and PARITY_MARKER environment value.
+const handlerZip = Buffer.from('UEsDBBQAAAAIAHZSlF1Fpoi6XQAAAF4AAAAJAAAAaW5kZXgubWpzS60oyC8qUUjOzysuUchIzEvJSS1SsFVILK7MS1bQSC1LzSvRVLC1U9CoLkiszMlPTLFSAAvqKOQmFmWnFlkpFBTlJ6cWF+ul5pXpBTgGeYZExvs6Bnm7BtVqWgMAUEsBAhQDFAAAAAgAdlKUXUWmiLpdAAAAXgAAAAkAAAAAAAAAAAAAAIABAAAAAGluZGV4Lm1qc1BLBQYAAAAAAQABADcAAACEAAAAAAA=', 'base64');
 
-  beforeAll(async () => {
-    floci = await new FlociContainer(TEST_IMAGE).start();
-    lambda = new LambdaClient({
-      endpoint: floci.getEndpoint(),
-      region: floci.getRegion(),
-      credentials: {
-        accessKeyId: floci.getAccessKey(),
-        secretAccessKey: floci.getSecretKey(),
-      },
-    });
-    iam = new IAMClient({
-      endpoint: floci.getEndpoint(),
-      region: floci.getRegion(),
-      credentials: {
-        accessKeyId: floci.getAccessKey(),
-        secretAccessKey: floci.getSecretKey(),
-      },
-    });
-  });
-
-  afterAll(async () => {
-    if (floci) {
-      await floci.stop();
+describe('Lambda invocation and typed defaults (integration)', () => {
+  it('applies default memory/timeout, invokes an actual handler and deletes it', async () => {
+    const floci = await new FlociContainer(TEST_IMAGE).disableAllServices().withDedicatedNetwork()
+      .withLambdaConfig(new LambdaConfig(true, 512, 17)).start();
+    const lambda = new LambdaClient({ endpoint: floci.getEndpoint(), region: floci.getRegion(),
+      credentials: { accessKeyId: floci.getAccessKey(), secretAccessKey: floci.getSecretKey() } });
+    const name = `invoke-${Date.now()}`;
+    let created = false;
+    let failed = false;
+    try {
+      await lambda.send(new CreateFunctionCommand({ FunctionName: name, Runtime: 'nodejs22.x',
+        Role: `arn:aws:iam::${floci.getAccountId()}:role/lambda-role`, Handler: 'index.handler',
+        Environment: { Variables: { PARITY_MARKER: 'node-lambda-env' } }, Code: { ZipFile: handlerZip } }));
+      created = true;
+      await waitUntilFunctionActiveV2({ client: lambda, maxWaitTime: 120, minDelay: 1, maxDelay: 2 }, { FunctionName: name });
+      const configured = await lambda.send(new GetFunctionConfigurationCommand({ FunctionName: name }));
+      expect(configured.MemorySize).toBe(512);
+      expect(configured.Timeout).toBe(17);
+      const result = await lambda.send(new InvokeCommand({ FunctionName: name, Payload: Buffer.from(JSON.stringify({ value: 'node-payload' })) }));
+      expect(result.StatusCode).toBe(200);
+      expect(result.FunctionError).toBeUndefined();
+      expect(JSON.parse(Buffer.from(result.Payload!).toString('utf8'))).toEqual({ payload: { value: 'node-payload' }, marker: 'node-lambda-env' });
+      await lambda.send(new DeleteFunctionCommand({ FunctionName: name }));
+      created = false;
+      await expect(lambda.send(new GetFunctionConfigurationCommand({ FunctionName: name }))).rejects.toMatchObject({ name: 'ResourceNotFoundException' });
+    } catch (error) { failed = true; throw error; }
+    finally {
+      const cleanup: unknown[] = [];
+      if (created) {
+        try { await lambda.send(new DeleteFunctionCommand({ FunctionName: name })); } catch (error) { cleanup.push(error); }
+      }
+      lambda.destroy();
+      try { await floci.stop(); } catch (error) { cleanup.push(error); }
+      if (cleanup.length) {
+        if (failed) console.error('Lambda cleanup also failed:', ...cleanup);
+        else throw new Error(`Lambda cleanup failed: ${cleanup.map(String).join('; ')}`);
+      }
     }
-  });
-
-  it('creates a function and lists it', async () => {
-    // Create a minimal IAM role for the Lambda function
-    const roleName = `lambda-role-${Date.now()}`;
-    const { Role } = await iam.send(
-      new CreateRoleCommand({
-        RoleName: roleName,
-        AssumeRolePolicyDocument: JSON.stringify({
-          Version: '2012-10-17',
-          Statement: [
-            {
-              Effect: 'Allow',
-              Principal: { Service: 'lambda.amazonaws.com' },
-              Action: 'sts:AssumeRole',
-            },
-          ],
-        }),
-      }),
-    );
-
-    // Create a valid zip payload containing a minimal Lambda handler
-    const minimalZip = Buffer.from(
-      'UEsDBBQACAAIADltuFwAAAAAAAAAAAAAAAAIAAAAaW5kZXguanNLrSjILyop' +
-      '1stIzEvJSS1SsFVILK7MS1bQ0FSwtVPQqFYoLkksKS12zk9JtVIwMjBQqNW0' +
-      'BgBQSwcIDLTVTjYAAAA0AAAAUEsBAi0DFAAIAAgAOW24XAy01U42AAAANAAAA' +
-      'AgAAAAAAAAAAAAgAKSBAAAAAGluZGV4LmpzUEsFBgAAAAABAAEANgAAAGwAAAAA' +
-      'AA==',
-      'base64',
-    );
-
-    const functionName = `test-fn-${Date.now()}`;
-    await lambda.send(
-      new CreateFunctionCommand({
-        FunctionName: functionName,
-        Runtime: 'nodejs18.x',
-        Role: Role!.Arn!,
-        Handler: 'index.handler',
-        Code: { ZipFile: minimalZip },
-      }),
-    );
-
-    const { Functions } = await lambda.send(new ListFunctionsCommand({}));
-    const names = (Functions ?? []).map((f) => f.FunctionName);
-    expect(names).toContain(functionName);
-  });
+  }, 240000);
 });

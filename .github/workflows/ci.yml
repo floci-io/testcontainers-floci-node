@@ -16,6 +16,7 @@ jobs:
         run: |
           python3 scripts/check-config-contract.py --self-test
           python3 scripts/check-service-parity.py --self-test
+          python3 scripts/check-service-behavior.py self-test
 
   lint:
     name: Type-check
@@ -54,7 +55,20 @@ jobs:
         run: npm ci
 
       - name: Run unit tests (no Docker required)
-        run: npm run test:unit
+        run: >-
+          python3 scripts/check-service-behavior.py run
+          --language node --results .behavior-results/unit.json
+          --native .behavior-results/jest.json --format jest
+          --execute npm run test:unit -- --json --outputFile=.behavior-results/jest.json
+
+      - name: Preserve native behavioral evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: behavior-unit-node-${{ matrix.node-version }}
+          path: .behavior-results/
+          include-hidden-files: true
+          if-no-files-found: ignore
 
   # The suite runs on the contract images of .github/docker-images.txt; the fallback test, on the
   # pre-contract images. Each job pulls only its own '# [section]'.
@@ -77,7 +91,21 @@ jobs:
         run: awk '/^# \[/ { s = $0 } s == "# [contract]" && !/^[[:space:]]*(#|$)/' .github/docker-images.txt | xargs -n1 docker pull
 
       - name: Run integration tests
-        run: npm run test:integration -- --testPathIgnorePatterns=tests/integration/fallback
+        run: >-
+          python3 scripts/check-service-behavior.py run
+          --language node --tier sdk --require-case aws.rds.sql-lifecycle
+          --results .behavior-results/sdk.json --native .behavior-results/sdk-jest.json --format jest
+          --execute npm run test:integration -- --testPathIgnorePatterns=tests/integration/fallback
+          --json --outputFile=.behavior-results/sdk-jest.json
+
+      - name: Preserve native behavioral evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: behavior-sdk-node
+          path: .behavior-results/
+          include-hidden-files: true
+          if-no-files-found: ignore
 
   # The devDependency stays on testcontainers 10 so the suite keeps running on Node 18 and 20, but the
   # peer range also allows 12, which needs Node >= 22.22. This job checks that pairing.
@@ -103,10 +131,28 @@ jobs:
         run: awk '/^# \[/ { s = $0 } s == "# [contract]" && !/^[[:space:]]*(#|$)/' .github/docker-images.txt | xargs -n1 docker pull
 
       - name: Run unit tests
-        run: npm run test:unit
+        run: >-
+          python3 scripts/check-service-behavior.py run
+          --language node --results .behavior-results/unit.json
+          --native .behavior-results/jest.json --format jest
+          --execute npm run test:unit -- --json --outputFile=.behavior-results/jest.json
 
       - name: Run integration tests
-        run: npm run test:integration -- --testPathIgnorePatterns=tests/integration/fallback
+        run: >-
+          python3 scripts/check-service-behavior.py run
+          --language node --tier sdk --require-case aws.rds.sql-lifecycle
+          --results .behavior-results/sdk.json --native .behavior-results/sdk-jest.json --format jest
+          --execute npm run test:integration -- --testPathIgnorePatterns=tests/integration/fallback
+          --json --outputFile=.behavior-results/sdk-jest.json
+
+      - name: Preserve native behavioral evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: behavior-node-testcontainers-12
+          path: .behavior-results/
+          include-hidden-files: true
+          if-no-files-found: ignore
 
   test-integration-fallback:
     name: Integration tests (pre-contract images, legacy fallback)
