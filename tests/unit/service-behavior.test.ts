@@ -9,6 +9,14 @@ const ec2 = (content?: string, path?: string) => new Ec2Config(true, true, undef
   undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined,
   undefined, undefined, undefined, undefined, undefined, content);
 
+// testcontainers 11 passes numbers or { container, host }; 12 also accepts "<port>/tcp" strings.
+function containerPort(port: unknown): number {
+  if (typeof port === 'number') return port;
+  if (typeof port === 'string') return Number.parseInt(port, 10);
+  const container = (port as { container: number | string }).container;
+  return typeof container === 'number' ? container : Number.parseInt(container, 10);
+}
+
 // Observe the actual public Testcontainers calls made by start(), without Docker.
 async function output(container: FlociContainer) {
   const env = jest.spyOn(GenericContainer.prototype, 'withEnvironment');
@@ -19,7 +27,7 @@ async function output(container: FlociContainer) {
     await container.start();
     return {
       env: { ...env.mock.calls[env.mock.calls.length - 1][0] },
-      ports: ports.mock.calls.flat().map(port => typeof port === 'number' ? port : port.container),
+      ports: ports.mock.calls.flat().map(containerPort),
       files: files.mock.calls.flatMap(call => call[0]),
     };
   } finally { env.mockRestore(); ports.mockRestore(); files.mockRestore(); start.mockRestore(); }
