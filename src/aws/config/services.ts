@@ -712,7 +712,8 @@ export class LambdaConfig implements ServiceConfig {
     readonly asyncRetryDelaySeconds: number = 60,
     readonly honourArchitectures: boolean = false,
     readonly warmPoolMaxPerFunction?: number,
-    readonly warmPoolMaxTotal: number = 0,
+    /** Idle Lambda containers kept across all functions (Java default 128; 0 = unbounded). */
+    readonly warmPoolMaxTotal: number = 128,
     readonly dockerFlags?: string,
     readonly acceptExternalLayerArns: boolean = false,
     readonly reconcileContainersOnStartup: boolean = true,

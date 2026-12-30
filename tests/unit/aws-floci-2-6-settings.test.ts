@@ -247,3 +247,9 @@ describe('EmrContainersConfig', () => {
     expect(env(container)).not.toHaveProperty('FLOCI_SERVICES_EMRCONTAINERS_RUNNER_MODE');
   });
 });
+
+describe('LambdaConfig warm pool bound', () => {
+  it('defaults WARM_POOL_MAX_TOTAL to the Java bound of 128', () => {
+    expect(emitted(new floci.LambdaConfig()).FLOCI_SERVICES_LAMBDA_WARM_POOL_MAX_TOTAL).toBe('128');
+  });
+});
