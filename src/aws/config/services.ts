@@ -1,4 +1,5 @@
 import type { ContainerFile, FlociContainerTarget, ServiceConfig } from '../../core';
+import { normalizeMode } from './modes';
 
 export type { FlociContainerTarget, ServiceConfig };
 
@@ -630,7 +631,7 @@ export class GlueConfig implements ServiceConfig {
 
   applyExposedPortsTo(_c: FlociContainerTarget): void {}
 
-  requiresDockerSocket(): boolean { return this.enabled && (this.runnerMode.toLowerCase() === 'docker'); }
+  requiresDockerSocket(): boolean { return this.enabled && normalizeMode(this.runnerMode) === 'docker'; }
 }
 
 export class IamConfig implements ServiceConfig {
@@ -2248,7 +2249,7 @@ export class EmrContainersConfig implements ServiceConfig {
 
   applyExposedPortsTo(_c: FlociContainerTarget): void {}
 
-  requiresDockerSocket(): boolean { return this.enabled && (this.runnerMode.toLowerCase() === 'docker'); }
+  requiresDockerSocket(): boolean { return this.enabled && normalizeMode(this.runnerMode) === 'docker'; }
 }
 
 /** CloudTrail service settings from the emulator configuration. */
@@ -2595,7 +2596,7 @@ export class DsqlConfig implements ServiceConfig {
     if (this.enabled && !this.mock) c.withExposedPort(this.port);
   }
 
-  requiresDockerSocket(): boolean { return this.enabled && !this.mock && this.backend === 'docker'; }
+  requiresDockerSocket(): boolean { return this.enabled && !this.mock && normalizeMode(this.backend ?? 'docker') === 'docker'; }
 }
 
 /** Elb service settings from the emulator configuration. */

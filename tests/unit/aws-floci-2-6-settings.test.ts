@@ -248,6 +248,35 @@ describe('EmrContainersConfig', () => {
   });
 });
 
+describe('Docker socket rule normalization', () => {
+  const socketFor = (configure: (c: floci.FlociContainer) => floci.FlociContainer): boolean =>
+    configure(new floci.FlociContainer().disableAllServices()).getDockerSocketMount() !== undefined;
+
+  it('reads a padded, mixed-case Glue runner mode the same in the helper and the container', () => {
+    const glue = new floci.GlueConfig(true, 0, 0, ' Docker ');
+    expect(glue.requiresDockerSocket()).toBe(true);
+    expect(socketFor(c => c.withGlueConfig(glue))).toBe(true);
+  });
+
+  it('reads a padded, mixed-case EMR Containers runner mode the same in the helper and the container', () => {
+    const emr = new floci.EmrContainersConfig(true, 0, ' Docker ');
+    expect(emr.requiresDockerSocket()).toBe(true);
+    expect(socketFor(c => c.withEmrContainersConfig(emr))).toBe(true);
+  });
+
+  it('reads an upper-case DSQL backend the same in the helper and the container', () => {
+    const dsql = new floci.DsqlConfig(true, false, 5432, 'localhost.floci.io', 'postgres:16-alpine', undefined,
+      'DOCKER' as unknown as 'docker');
+    expect(dsql.requiresDockerSocket()).toBe(true);
+    expect(socketFor(c => c.withDsqlConfig(dsql))).toBe(true);
+
+    const mocked = new floci.DsqlConfig(true, true, 5432, 'localhost.floci.io', 'postgres:16-alpine', undefined,
+      'DOCKER' as unknown as 'docker');
+    expect(mocked.requiresDockerSocket()).toBe(false);
+    expect(socketFor(c => c.withDsqlConfig(mocked))).toBe(false);
+  });
+});
+
 describe('LambdaConfig warm pool bound', () => {
   it('defaults WARM_POOL_MAX_TOTAL to the Java bound of 128', () => {
     expect(emitted(new floci.LambdaConfig()).FLOCI_SERVICES_LAMBDA_WARM_POOL_MAX_TOTAL).toBe('128');

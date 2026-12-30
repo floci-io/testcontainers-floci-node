@@ -143,14 +143,13 @@ import {
 import { TlsConfig } from './config/TlsConfig';
 import { StorageConfig } from './config/StorageConfig';
 import { DuckDbConfig } from './config/DuckDbConfig';
+import { normalizeMode } from './config/modes';
 
 const DEFAULT_IMAGE = 'floci/floci:latest';
 
 /** EMR, EMR Serverless, EMR Containers and Glue spawn sibling containers only when their runner mode is `docker`. */
-const needsDockerRunner = (setting: ServiceSettingReader): boolean => {
-  const mode = (setting('RUNNER_MODE') ?? '').trim().toLowerCase();
-  return mode === 'docker';
-};
+const needsDockerRunner = (setting: ServiceSettingReader): boolean =>
+  normalizeMode(setting('RUNNER_MODE')) === 'docker';
 
 export type { LogLevel } from '../core';
 
@@ -181,7 +180,7 @@ export const AWS: CloudDescriptor = {
     { token: 'CODEARTIFACT' },
     { token: 'SAGEMAKER' },
     // An external DSQL backend uses an existing PostgreSQL server instead of a sibling container.
-    { token: 'DSQL', mockable: true, spawnsContainers: setting => (setting('BACKEND') ?? 'docker').trim().toLowerCase() === 'docker' },
+    { token: 'DSQL', mockable: true, spawnsContainers: setting => normalizeMode(setting('BACKEND') ?? 'docker') === 'docker' },
     { token: 'APPSYNC', spawnsContainers: setting => !setting('GRAPHQL_URL') || (setting('JS_RUNTIME_ENABLED') !== 'false' && !setting('JS_RUNTIME_URL')) },
     { token: 'ATHENA', mockable: true },
     { token: 'CODEBUILD' },
