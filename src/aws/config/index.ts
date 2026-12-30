@@ -15,6 +15,7 @@ export {
   VerifiedPermissionsConfig,
   CodePipelineConfig,
   EmrServerlessConfig,
+  EmrContainersConfig,
   CloudTrailConfig,
   OrganizationsConfig,
   IdentityStoreConfig,

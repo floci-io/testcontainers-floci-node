@@ -84,7 +84,7 @@ describe('Docker socket detection', () => {
 
   it.each(AWS.socketServices.map((s) => s.token))('needs it for %s', (token) => {
     const env: Record<string, string> = { [`FLOCI_SERVICES_${token}_ENABLED`]: 'true' };
-    if (token === 'BATCH' || token === 'EMR' || token === 'EMRSERVERLESS') {
+    if (['BATCH', 'EMR', 'EMRSERVERLESS', 'EMRCONTAINERS', 'GLUE'].includes(token)) {
       env[`FLOCI_SERVICES_${token}_RUNNER_MODE`] = 'docker';
     }
     expect(dockerSocketRequired({ ...AWS, socketServices: AWS.socketServices.filter((s) => s.token === token) }, env)).toBe(true);
@@ -204,6 +204,25 @@ describe('EMR docker runner socket gating', () => {
   it('needs the socket for EMR Serverless in docker mode only', () => {
     expect(dockerSocketRequired(only('EMRSERVERLESS'), { FLOCI_SERVICES_EMRSERVERLESS_RUNNER_MODE: 'docker' })).toBe(true);
     expect(dockerSocketRequired(only('EMRSERVERLESS'), { FLOCI_SERVICES_EMRSERVERLESS_RUNNER_MODE: 'immediate' })).toBe(false);
+  });
+
+  it('needs the socket for EMR Containers and Glue in docker mode only', () => {
+    for (const token of ['EMRCONTAINERS', 'GLUE']) {
+      expect(dockerSocketRequired(only(token), { [`FLOCI_SERVICES_${token}_RUNNER_MODE`]: 'DOCKER' })).toBe(true);
+      expect(dockerSocketRequired(only(token), { [`FLOCI_SERVICES_${token}_RUNNER_MODE`]: 'immediate' })).toBe(false);
+      expect(dockerSocketRequired(only(token), {})).toBe(false);
+      expect(dockerSocketRequired(only(token), {
+        [`FLOCI_SERVICES_${token}_ENABLED`]: 'false',
+        [`FLOCI_SERVICES_${token}_RUNNER_MODE`]: 'docker',
+      })).toBe(false);
+    }
+  });
+
+  it('needs the socket for DSQL on the docker backend only', () => {
+    expect(dockerSocketRequired(only('DSQL'), {})).toBe(true);
+    expect(dockerSocketRequired(only('DSQL'), { FLOCI_SERVICES_DSQL_BACKEND: 'docker' })).toBe(true);
+    expect(dockerSocketRequired(only('DSQL'), { FLOCI_SERVICES_DSQL_BACKEND: 'external' })).toBe(false);
+    expect(dockerSocketRequired(only('DSQL'), { FLOCI_SERVICES_DSQL_MOCK: 'true' })).toBe(false);
   });
 });
 

@@ -154,10 +154,16 @@ export class CloudWatchLogsConfig implements ServiceConfig {
 }
 
 export class CloudWatchMetricsConfig implements ServiceConfig {
-  constructor(readonly enabled: boolean = true) {}
+  constructor(
+    readonly enabled: boolean = true,
+    readonly maxStoredDatapoints: number = 100000
+  ) {}
 
   applyEnvVarsTo(c: FlociContainerTarget): void {
     c.withEnv('FLOCI_SERVICES_CLOUDWATCHMETRICS_ENABLED', String(this.enabled));
+    if (this.enabled) {
+      c.withEnv('FLOCI_SERVICES_CLOUDWATCHMETRICS_MAX_STORED_DATAPOINTS', String(this.maxStoredDatapoints));
+    }
   }
 
   applyExposedPortsTo(_c: FlociContainerTarget): void {}
@@ -213,7 +219,14 @@ export class DynamoDbConfig implements ServiceConfig {
     readonly localEndpoint?: string,
     readonly localConnectTimeoutSeconds: number = 2,
     readonly localRequestTimeoutSeconds: number = 10,
-    readonly latestRestorableLagSeconds: number = 300
+    readonly latestRestorableLagSeconds: number = 300,
+    readonly streamShardCount: number = 1,
+    readonly streamShardRolloverSeconds: number = 0,
+    readonly streamIteratorExpiryEnabled: boolean = false,
+    readonly streamRetentionEnabled: boolean = false,
+    readonly streamMaxRecords: number = 1000,
+    readonly transactionConflictsEnabled: boolean = false,
+    readonly randomizeAttributeOrder: boolean = true
   ) {}
 
   applyEnvVarsTo(c: FlociContainerTarget): void {
@@ -225,6 +238,13 @@ export class DynamoDbConfig implements ServiceConfig {
       c.withEnv('FLOCI_SERVICES_DYNAMODB_LOCAL_CONNECT_TIMEOUT_SECONDS', String(this.localConnectTimeoutSeconds));
       c.withEnv('FLOCI_SERVICES_DYNAMODB_LOCAL_REQUEST_TIMEOUT_SECONDS', String(this.localRequestTimeoutSeconds));
       c.withEnv('FLOCI_SERVICES_DYNAMODB_LATEST_RESTORABLE_LAG_SECONDS', String(this.latestRestorableLagSeconds));
+      c.withEnv('FLOCI_SERVICES_DYNAMODB_STREAM_SHARD_COUNT', String(this.streamShardCount));
+      c.withEnv('FLOCI_SERVICES_DYNAMODB_STREAM_SHARD_ROLLOVER_SECONDS', String(this.streamShardRolloverSeconds));
+      c.withEnv('FLOCI_SERVICES_DYNAMODB_STREAM_ITERATOR_EXPIRY_ENABLED', String(this.streamIteratorExpiryEnabled));
+      c.withEnv('FLOCI_SERVICES_DYNAMODB_STREAM_RETENTION_ENABLED', String(this.streamRetentionEnabled));
+      c.withEnv('FLOCI_SERVICES_DYNAMODB_STREAM_MAX_RECORDS', String(this.streamMaxRecords));
+      c.withEnv('FLOCI_SERVICES_DYNAMODB_TRANSACTION_CONFLICTS_ENABLED', String(this.transactionConflictsEnabled));
+      c.withEnv('FLOCI_SERVICES_DYNAMODB_RANDOMIZE_ATTRIBUTE_ORDER', String(this.randomizeAttributeOrder));
     }
     c.withEnv('FLOCI_SERVICES_DYNAMODB_ENABLED', String(this.enabled));
   }
@@ -327,7 +347,9 @@ export class EcrConfig implements ServiceConfig {
     readonly uriStyle: string = "hostname",
     readonly dockerNetwork?: string,
     readonly tlsUri: boolean = false,
-    readonly preferLocalImages: boolean = true
+    readonly preferLocalImages: boolean = true,
+    readonly lifecycleSweepEnabled: boolean = true,
+    readonly lifecycleSweepIntervalSeconds: number = 60
   ) {}
 
   applyEnvVarsTo(c: FlociContainerTarget): void {
@@ -344,6 +366,8 @@ export class EcrConfig implements ServiceConfig {
       if (this.dockerNetwork !== undefined) c.withEnv('FLOCI_SERVICES_ECR_DOCKER_NETWORK', this.dockerNetwork);
       c.withEnv('FLOCI_SERVICES_ECR_TLS_URI', String(this.tlsUri));
       c.withEnv('FLOCI_SERVICES_ECR_PREFER_LOCAL_IMAGES', String(this.preferLocalImages));
+      c.withEnv('FLOCI_SERVICES_ECR_LIFECYCLE_SWEEP_ENABLED', String(this.lifecycleSweepEnabled));
+      c.withEnv('FLOCI_SERVICES_ECR_LIFECYCLE_SWEEP_INTERVAL_SECONDS', String(this.lifecycleSweepIntervalSeconds));
     }
     c.withEnv('FLOCI_SERVICES_ECR_ENABLED', String(this.enabled));
     c.withEnv('FLOCI_SERVICES_ECR_REGISTRY_IMAGE', this.registryImage);
@@ -377,7 +401,8 @@ export class EcsConfig implements ServiceConfig {
     readonly taskRoleCredentialsProxyImage: string = "floci/network-helper:local",
     readonly dynamicAwsvpcHostPorts: boolean = false,
     readonly hostPortBindAddress: string = "127.0.0.1",
-    readonly allowPrivilegedContainers: boolean = false
+    readonly allowPrivilegedContainers: boolean = false,
+    readonly sharedTaskNetwork: boolean = false
   ) {}
 
   applyEnvVarsTo(c: FlociContainerTarget): void {
@@ -397,6 +422,7 @@ export class EcsConfig implements ServiceConfig {
       c.withEnv('FLOCI_SERVICES_ECS_DYNAMIC_AWSVPC_HOST_PORTS', String(this.dynamicAwsvpcHostPorts));
       c.withEnv('FLOCI_SERVICES_ECS_HOST_PORT_BIND_ADDRESS', this.hostPortBindAddress);
       c.withEnv('FLOCI_SERVICES_ECS_ALLOW_PRIVILEGED_CONTAINERS', String(this.allowPrivilegedContainers));
+      c.withEnv('FLOCI_SERVICES_ECS_SHARED_TASK_NETWORK', String(this.sharedTaskNetwork));
     }
     c.withEnv('FLOCI_SERVICES_ECS_ENABLED', String(this.enabled));
     c.withEnv('FLOCI_SERVICES_ECS_MOCK', String(this.mock));
@@ -429,7 +455,11 @@ export class EksConfig implements ServiceConfig {
     readonly embeddedDns: boolean = true,
     readonly vpcRouteProgramming: boolean = true,
     readonly nodeInstanceType?: string,
-    readonly endpointHost?: string
+    readonly endpointHost?: string,
+    readonly blockStorageProvisionerImage: string = 'rancher/local-path-provisioner:v0.0.35',
+    readonly blockStorageHelperImage: string = 'rancher/mirrored-library-busybox:1.37.0',
+    readonly vpcPodNetwork: boolean = false,
+    readonly vpcPodPrefixes: number = 2
   ) {}
 
   applyEnvVarsTo(c: FlociContainerTarget): void {
@@ -454,6 +484,10 @@ export class EksConfig implements ServiceConfig {
       c.withEnv('FLOCI_SERVICES_EKS_VPC_ROUTE_PROGRAMMING', String(this.vpcRouteProgramming));
       if (this.nodeInstanceType !== undefined) c.withEnv('FLOCI_SERVICES_EKS_NODE_INSTANCE_TYPE', this.nodeInstanceType);
       if (this.endpointHost !== undefined) c.withEnv('FLOCI_SERVICES_EKS_ENDPOINT_HOST', this.endpointHost);
+      c.withEnv('FLOCI_SERVICES_EKS_BLOCK_STORAGE_PROVISIONER_IMAGE', this.blockStorageProvisionerImage);
+      c.withEnv('FLOCI_SERVICES_EKS_BLOCK_STORAGE_HELPER_IMAGE', this.blockStorageHelperImage);
+      c.withEnv('FLOCI_SERVICES_EKS_VPC_POD_NETWORK', String(this.vpcPodNetwork));
+      c.withEnv('FLOCI_SERVICES_EKS_VPC_POD_PREFIXES', String(this.vpcPodPrefixes));
     }
     c.withEnv('FLOCI_SERVICES_EKS_ENABLED', String(this.enabled));
     c.withEnv('FLOCI_SERVICES_EKS_MOCK', String(this.mock));
@@ -479,7 +513,9 @@ export class ElastiCacheConfig implements ServiceConfig {
     readonly proxyPortCount: number = 21,
     readonly defaultMemcachedImage: string = "memcached:1.6",
     readonly dockerNetwork?: string,
-    readonly clusterAnnounceHostname?: string
+    readonly clusterAnnounceHostname?: string,
+    readonly shellLessBackend: boolean = false,
+    readonly shellLessBackendDbfilename: string = 'dump.rdb'
   ) {}
 
   applyEnvVarsTo(c: FlociContainerTarget): void {
@@ -490,6 +526,8 @@ export class ElastiCacheConfig implements ServiceConfig {
       c.withEnv('FLOCI_SERVICES_ELASTICACHE_DEFAULT_MEMCACHED_IMAGE', this.defaultMemcachedImage);
       if (this.dockerNetwork !== undefined) c.withEnv('FLOCI_SERVICES_ELASTICACHE_DOCKER_NETWORK', this.dockerNetwork);
       if (this.clusterAnnounceHostname !== undefined) c.withEnv('FLOCI_SERVICES_ELASTICACHE_CLUSTER_ANNOUNCE_HOSTNAME', this.clusterAnnounceHostname);
+      c.withEnv('FLOCI_SERVICES_ELASTICACHE_SHELL_LESS_BACKEND', String(this.shellLessBackend));
+      c.withEnv('FLOCI_SERVICES_ELASTICACHE_SHELL_LESS_BACKEND_DBFILENAME', this.shellLessBackendDbfilename);
     }
     c.withEnv('FLOCI_SERVICES_ELASTICACHE_ENABLED', String(this.enabled));
     c.withEnv('FLOCI_SERVICES_ELASTICACHE_DEFAULT_IMAGE', this.defaultImage);
@@ -511,13 +549,19 @@ export class ElbV2Config implements ServiceConfig {
     readonly mock: boolean = false,
     readonly listenerPorts: number[] = [],
     readonly backendKeepAlive: boolean = true,
-    readonly backendKeepAliveTimeoutSeconds: number = 60
+    readonly backendKeepAliveTimeoutSeconds: number = 60,
+    /**
+     * Minimum-zone policy for Application Load Balancer subnets: `aws` requires two zones, as AWS does;
+     * `allow-single-zone` accepts one.
+     */
+    readonly albZoneRule: 'aws' | 'allow-single-zone' = 'aws'
   ) {}
 
   applyEnvVarsTo(c: FlociContainerTarget): void {
     if (this.enabled) {
       c.withEnv('FLOCI_SERVICES_ELBV2_BACKEND_KEEP_ALIVE', String(this.backendKeepAlive));
       c.withEnv('FLOCI_SERVICES_ELBV2_BACKEND_KEEP_ALIVE_TIMEOUT_SECONDS', String(this.backendKeepAliveTimeoutSeconds));
+      c.withEnv('FLOCI_SERVICES_ELBV2_ALB_ZONE_RULE', this.albZoneRule);
     }
     c.withEnv('FLOCI_SERVICES_ELBV2_ENABLED', String(this.enabled));
     if (this.enabled) {
@@ -566,18 +610,27 @@ export class FirehoseConfig implements ServiceConfig {
 export class GlueConfig implements ServiceConfig {
   constructor(readonly enabled: boolean = true,
     readonly jobRunDurationSeconds: number = 0,
-    readonly crawlerRunDurationSeconds: number = 0
+    readonly crawlerRunDurationSeconds: number = 0,
+    /** `immediate` completes job runs without running them; `docker` runs them in sibling containers. */
+    readonly runnerMode: string = 'immediate',
+    readonly image: string = 'public.ecr.aws/glue/aws-glue-libs:5',
+    readonly dockerNetwork?: string
   ) {}
 
   applyEnvVarsTo(c: FlociContainerTarget): void {
     if (this.enabled) {
       c.withEnv('FLOCI_SERVICES_GLUE_JOB_RUN_DURATION_SECONDS', String(this.jobRunDurationSeconds));
       c.withEnv('FLOCI_SERVICES_GLUE_CRAWLER_RUN_DURATION_SECONDS', String(this.crawlerRunDurationSeconds));
+      c.withEnv('FLOCI_SERVICES_GLUE_RUNNER_MODE', this.runnerMode);
+      c.withEnv('FLOCI_SERVICES_GLUE_IMAGE', this.image);
+      if (this.dockerNetwork !== undefined) c.withEnv('FLOCI_SERVICES_GLUE_DOCKER_NETWORK', this.dockerNetwork);
     }
     c.withEnv('FLOCI_SERVICES_GLUE_ENABLED', String(this.enabled));
   }
 
   applyExposedPortsTo(_c: FlociContainerTarget): void {}
+
+  requiresDockerSocket(): boolean { return this.enabled && (this.runnerMode.toLowerCase() === 'docker'); }
 }
 
 export class IamConfig implements ServiceConfig {
@@ -585,13 +638,17 @@ export class IamConfig implements ServiceConfig {
     readonly enabled: boolean = true,
     readonly enforcementEnabled: boolean = false,
     readonly seedDeployerPrincipal: boolean = false,
-    readonly accountAlias?: string
+    readonly accountAlias?: string,
+    readonly seedDeployerAccessKeyId: string = 'floci',
+    readonly partnerPermissionBoundariesPath?: string
   ) {}
 
   applyEnvVarsTo(c: FlociContainerTarget): void {
     if (this.enabled) {
       c.withEnv('FLOCI_SERVICES_IAM_SEED_DEPLOYER_PRINCIPAL', String(this.seedDeployerPrincipal));
       if (this.accountAlias !== undefined) c.withEnv('FLOCI_SERVICES_IAM_ACCOUNT_ALIAS', this.accountAlias);
+      c.withEnv('FLOCI_SERVICES_IAM_SEED_DEPLOYER_ACCESS_KEY_ID', this.seedDeployerAccessKeyId);
+      if (this.partnerPermissionBoundariesPath !== undefined) c.withEnv('FLOCI_SERVICES_IAM_PARTNER_PERMISSION_BOUNDARIES_PATH', this.partnerPermissionBoundariesPath);
     }
     c.withEnv('FLOCI_SERVICES_IAM_ENABLED', String(this.enabled));
     c.withEnv('FLOCI_SERVICES_IAM_ENFORCEMENT_ENABLED', String(this.enforcementEnabled));
@@ -833,7 +890,9 @@ export class RdsConfig implements ServiceConfig {
     readonly proxyMaxConnections: number = 100,
     readonly auroraAutoPauseEnabled: boolean = true,
     readonly auroraResumeDelayMillis: number = 0,
-    readonly exportStagingBucket: string = "floci-rds-export-staging"
+    readonly exportStagingBucket: string = "floci-rds-export-staging",
+    readonly advertiseRequestedPort: boolean = false,
+    readonly endpointsInVpc: boolean = false
   ) {}
 
   applyEnvVarsTo(c: FlociContainerTarget): void {
@@ -851,6 +910,8 @@ export class RdsConfig implements ServiceConfig {
       c.withEnv('FLOCI_SERVICES_RDS_AURORA_AUTO_PAUSE_ENABLED', String(this.auroraAutoPauseEnabled));
       c.withEnv('FLOCI_SERVICES_RDS_AURORA_RESUME_DELAY_MILLIS', String(this.auroraResumeDelayMillis));
       c.withEnv('FLOCI_SERVICES_RDS_EXPORT_STAGING_BUCKET', this.exportStagingBucket);
+      c.withEnv('FLOCI_SERVICES_RDS_ADVERTISE_REQUESTED_PORT', String(this.advertiseRequestedPort));
+      c.withEnv('FLOCI_SERVICES_RDS_ENDPOINTS_IN_VPC', String(this.endpointsInVpc));
     }
     c.withEnv('FLOCI_SERVICES_RDS_ENABLED', String(this.enabled));
     if (this.endpointHost) {
@@ -889,7 +950,8 @@ export class S3Config implements ServiceConfig {
     readonly globalBucketNamespace: boolean = false,
     readonly lifecycleSweepEnabled: boolean = true,
     readonly lifecycleSweepIntervalSeconds: number = 60,
-    readonly restoreCompletionDelaySeconds: number = 0
+    readonly restoreCompletionDelaySeconds: number = 0,
+    readonly regionRedirect: boolean = true
   ) {}
 
   applyEnvVarsTo(c: FlociContainerTarget): void {
@@ -899,6 +961,7 @@ export class S3Config implements ServiceConfig {
       c.withEnv('FLOCI_SERVICES_S3_LIFECYCLE_SWEEP_ENABLED', String(this.lifecycleSweepEnabled));
       c.withEnv('FLOCI_SERVICES_S3_LIFECYCLE_SWEEP_INTERVAL_SECONDS', String(this.lifecycleSweepIntervalSeconds));
       c.withEnv('FLOCI_SERVICES_S3_RESTORE_COMPLETION_DELAY_SECONDS', String(this.restoreCompletionDelaySeconds));
+      c.withEnv('FLOCI_SERVICES_S3_REGION_REDIRECT', String(this.regionRedirect));
     }
     c.withEnv('FLOCI_SERVICES_S3_ENABLED', String(this.enabled));
     c.withEnv('FLOCI_SERVICES_S3_DEFAULT_PRESIGN_EXPIRY_SECONDS', String(this.defaultPresignExpirySeconds));
@@ -1495,10 +1558,16 @@ export class EventBridgeV2Config implements ServiceConfig {
 
 /** Fis service configuration, matching the emulator's enable switch. */
 export class FisConfig implements ServiceConfig {
-  constructor(readonly enabled: boolean = true) {}
+  constructor(
+    readonly enabled: boolean = true,
+    readonly injectApiAnyService: boolean = false
+  ) {}
 
   applyEnvVarsTo(c: FlociContainerTarget): void {
     c.withEnv('FLOCI_SERVICES_FIS_ENABLED', String(this.enabled));
+    if (this.enabled) {
+      c.withEnv('FLOCI_SERVICES_FIS_INJECT_API_ANY_SERVICE', String(this.injectApiAnyService));
+    }
   }
 
   applyExposedPortsTo(_c: FlociContainerTarget): void {}
@@ -2152,6 +2221,35 @@ export class EmrServerlessConfig implements ServiceConfig {
   requiresDockerSocket(): boolean { return this.enabled && (this.runnerMode.toLowerCase() === 'docker'); }
 }
 
+/** EMR on EKS (EMR Containers) service settings from the emulator configuration. */
+export class EmrContainersConfig implements ServiceConfig {
+  constructor(
+    readonly enabled: boolean = true,
+    readonly jobRunDurationSeconds: number = 0,
+    /** `immediate` completes job runs without running them; `docker` runs them in sibling containers. */
+    readonly runnerMode: string = 'immediate',
+    readonly dockerNetwork?: string,
+    readonly imageTemplate?: string,
+    readonly gatewayImageTemplate?: string,
+    readonly reconcileContainersOnStartup: boolean = true
+  ) {}
+
+  applyEnvVarsTo(c: FlociContainerTarget): void {
+    c.withEnv('FLOCI_SERVICES_EMRCONTAINERS_ENABLED', String(this.enabled));
+    if (!this.enabled) return;
+    c.withEnv('FLOCI_SERVICES_EMRCONTAINERS_JOB_RUN_DURATION_SECONDS', String(this.jobRunDurationSeconds));
+    c.withEnv('FLOCI_SERVICES_EMRCONTAINERS_RUNNER_MODE', this.runnerMode);
+    if (this.dockerNetwork !== undefined) c.withEnv('FLOCI_SERVICES_EMRCONTAINERS_DOCKER_NETWORK', this.dockerNetwork);
+    if (this.imageTemplate !== undefined) c.withEnv('FLOCI_SERVICES_EMRCONTAINERS_IMAGE_TEMPLATE', this.imageTemplate);
+    if (this.gatewayImageTemplate !== undefined) c.withEnv('FLOCI_SERVICES_EMRCONTAINERS_GATEWAY_IMAGE_TEMPLATE', this.gatewayImageTemplate);
+    c.withEnv('FLOCI_SERVICES_EMRCONTAINERS_RECONCILE_CONTAINERS_ON_STARTUP', String(this.reconcileContainersOnStartup));
+  }
+
+  applyExposedPortsTo(_c: FlociContainerTarget): void {}
+
+  requiresDockerSocket(): boolean { return this.enabled && (this.runnerMode.toLowerCase() === 'docker'); }
+}
+
 /** CloudTrail service settings from the emulator configuration. */
 export class CloudTrailConfig implements ServiceConfig {
   constructor(
@@ -2367,7 +2465,17 @@ export class EmrConfig implements ServiceConfig {
     readonly yarnNodeMemoryMb: number = 4096,
     readonly yarnNodeVcores: number = 4,
     readonly yarnMaxWorkerNodes: number = 4,
-    readonly reconcileContainersOnStartup: boolean = true
+    readonly reconcileContainersOnStartup: boolean = true,
+    readonly pigEnabled: boolean = false,
+    readonly pigUrls: readonly string[] = [
+      'https://dlcdn.apache.org/pig/pig-0.18.0/pig-0.18.0.tar.gz',
+      'https://archive.apache.org/dist/pig/pig-0.18.0/pig-0.18.0.tar.gz',
+    ],
+    readonly pigSha256: string = '6845adb936a3c3bcc71451765953cae4103e410ba2f6c5a47cc9becade0a434a',
+    readonly trinoEnabled: boolean = false,
+    /** Trino image; `%s` is replaced with the Trino version of the cluster's release label. */
+    readonly trinoImage: string = 'trinodb/trino:%s',
+    readonly trinoMemoryMb: number = 2048
   ) {}
 
   applyEnvVarsTo(c: FlociContainerTarget): void {
@@ -2385,6 +2493,12 @@ export class EmrConfig implements ServiceConfig {
     c.withEnv('FLOCI_SERVICES_EMR_YARN_NODE_VCORES', String(this.yarnNodeVcores));
     c.withEnv('FLOCI_SERVICES_EMR_YARN_MAX_WORKER_NODES', String(this.yarnMaxWorkerNodes));
     c.withEnv('FLOCI_SERVICES_EMR_RECONCILE_CONTAINERS_ON_STARTUP', String(this.reconcileContainersOnStartup));
+    c.withEnv('FLOCI_SERVICES_EMR_PIG_ENABLED', String(this.pigEnabled));
+    c.withEnv('FLOCI_SERVICES_EMR_PIG_URLS', this.pigUrls.join(','));
+    c.withEnv('FLOCI_SERVICES_EMR_PIG_SHA256', this.pigSha256);
+    c.withEnv('FLOCI_SERVICES_EMR_TRINO_ENABLED', String(this.trinoEnabled));
+    c.withEnv('FLOCI_SERVICES_EMR_TRINO_IMAGE', this.trinoImage);
+    c.withEnv('FLOCI_SERVICES_EMR_TRINO_MEMORY_MB', String(this.trinoMemoryMb));
   }
 
   applyExposedPortsTo(_c: FlociContainerTarget): void {}
@@ -2450,7 +2564,14 @@ export class DsqlConfig implements ServiceConfig {
     readonly port: number = 5432,
     readonly endpointSuffix: string = "localhost.floci.io",
     readonly image: string = "postgres:16-alpine",
-    readonly dockerNetwork?: string
+    readonly dockerNetwork?: string,
+    /** `docker` runs PostgreSQL in a sibling container; `external` uses the server named by the `external*` settings. */
+    readonly backend: 'docker' | 'external' = 'docker',
+    readonly externalHost?: string,
+    readonly externalPort: number = 5432,
+    readonly externalDatabase: string = 'postgres',
+    readonly externalUsername: string = 'postgres',
+    readonly externalPassword?: string
   ) {}
 
   applyEnvVarsTo(c: FlociContainerTarget): void {
@@ -2461,13 +2582,19 @@ export class DsqlConfig implements ServiceConfig {
     c.withEnv('FLOCI_SERVICES_DSQL_ENDPOINT_SUFFIX', this.endpointSuffix);
     c.withEnv('FLOCI_SERVICES_DSQL_IMAGE', this.image);
     if (this.dockerNetwork !== undefined) c.withEnv('FLOCI_SERVICES_DSQL_DOCKER_NETWORK', this.dockerNetwork);
+    c.withEnv('FLOCI_SERVICES_DSQL_BACKEND', this.backend);
+    if (this.externalHost !== undefined) c.withEnv('FLOCI_SERVICES_DSQL_EXTERNAL_HOST', this.externalHost);
+    c.withEnv('FLOCI_SERVICES_DSQL_EXTERNAL_PORT', String(this.externalPort));
+    c.withEnv('FLOCI_SERVICES_DSQL_EXTERNAL_DATABASE', this.externalDatabase);
+    c.withEnv('FLOCI_SERVICES_DSQL_EXTERNAL_USERNAME', this.externalUsername);
+    if (this.externalPassword !== undefined) c.withEnv('FLOCI_SERVICES_DSQL_EXTERNAL_PASSWORD', this.externalPassword);
   }
 
   applyExposedPortsTo(c: FlociContainerTarget): void {
     if (this.enabled && !this.mock) c.withExposedPort(this.port);
   }
 
-  requiresDockerSocket(): boolean { return this.enabled && (!this.mock); }
+  requiresDockerSocket(): boolean { return this.enabled && !this.mock && this.backend === 'docker'; }
 }
 
 /** Elb service settings from the emulator configuration. */
