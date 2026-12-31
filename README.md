@@ -381,7 +381,7 @@ await floci.stop();
 
 ### Docker Socket
 
-Container-backed services (Lambda, RDS, ElastiCache, ECS, EC2, EKS, ECR, MSK, OpenSearch, Athena, CodeBuild, Neptune, plus EMR and EMR Serverless when `RUNNER_MODE=docker`) start sibling containers and need the host Docker socket. It is mounted read-write at `/var/run/docker.sock` only while at least one of them is enabled and not in `mock` mode (or `docker` runner mode for EMR / EMR Serverless), decided from the final environment when the container starts. All services are enabled by default, so a default container gets the socket.
+Container-backed services (Lambda, RDS, ElastiCache, ECS, EC2, EKS, ECR, MSK, OpenSearch, Athena, CodeBuild, Neptune, plus EMR, EMR Serverless, EMR on EKS (EMR Containers) and Glue when `RUNNER_MODE=docker`) start sibling containers and need the host Docker socket. DSQL needs it only while enabled, not mocked and on the `docker` backend (the default); the `external` backend uses an existing PostgreSQL server and does not. The socket is mounted read-write at `/var/run/docker.sock` only while at least one of them is enabled and not in `mock` mode (or `docker` runner mode for EMR / EMR Serverless / EMR Containers / Glue), decided from the final environment when the container starts. All services are enabled by default, so a default container gets the socket.
 
 To never mount it (hosts where the socket cannot be mounted, such as rootless Podman with SELinux):
 

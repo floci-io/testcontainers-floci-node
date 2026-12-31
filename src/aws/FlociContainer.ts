@@ -18,6 +18,7 @@ import {
   VerifiedPermissionsConfig,
   CodePipelineConfig,
   EmrServerlessConfig,
+  EmrContainersConfig,
   CloudTrailConfig,
   OrganizationsConfig,
   IdentityStoreConfig,
@@ -142,14 +143,13 @@ import {
 import { TlsConfig } from './config/TlsConfig';
 import { StorageConfig } from './config/StorageConfig';
 import { DuckDbConfig } from './config/DuckDbConfig';
+import { normalizeMode } from './config/modes';
 
 const DEFAULT_IMAGE = 'floci/floci:latest';
 
-/** EMR and EMR Serverless spawn sibling containers only when their runner mode is `docker`. */
-const needsDockerRunner = (setting: ServiceSettingReader): boolean => {
-  const mode = (setting('RUNNER_MODE') ?? '').trim().toLowerCase();
-  return mode === 'docker';
-};
+/** EMR, EMR Serverless, EMR Containers and Glue spawn sibling containers only when their runner mode is `docker`. */
+const needsDockerRunner = (setting: ServiceSettingReader): boolean =>
+  normalizeMode(setting('RUNNER_MODE')) === 'docker';
 
 export type { LogLevel } from '../core';
 
@@ -179,7 +179,8 @@ export const AWS: CloudDescriptor = {
     { token: 'MEMORYDB', mockable: true },
     { token: 'CODEARTIFACT' },
     { token: 'SAGEMAKER' },
-    { token: 'DSQL', mockable: true },
+    // An external DSQL backend uses an existing PostgreSQL server instead of a sibling container.
+    { token: 'DSQL', mockable: true, spawnsContainers: setting => normalizeMode(setting('BACKEND') ?? 'docker') === 'docker' },
     { token: 'APPSYNC', spawnsContainers: setting => !setting('GRAPHQL_URL') || (setting('JS_RUNTIME_ENABLED') !== 'false' && !setting('JS_RUNTIME_URL')) },
     { token: 'ATHENA', mockable: true },
     { token: 'CODEBUILD' },
@@ -190,6 +191,8 @@ export const AWS: CloudDescriptor = {
     { token: 'ELASTICACHE' },
     { token: 'EMR', spawnsContainers: needsDockerRunner },
     { token: 'EMRSERVERLESS', spawnsContainers: needsDockerRunner },
+    { token: 'EMRCONTAINERS', spawnsContainers: needsDockerRunner },
+    { token: 'GLUE', spawnsContainers: needsDockerRunner },
     { token: 'LAMBDA' },
     { token: 'MSK', mockable: true },
     { token: 'NEPTUNE' },
@@ -288,6 +291,7 @@ export class FlociContainer extends FlociBaseContainer {
   private verifiedPermissionsConfig = new VerifiedPermissionsConfig();
   private codePipelineConfig = new CodePipelineConfig();
   private emrServerlessConfig = new EmrServerlessConfig();
+  private emrContainersConfig = new EmrContainersConfig();
   private cloudTrailConfig = new CloudTrailConfig();
   private organizationsConfig = new OrganizationsConfig();
   private identityStoreConfig = new IdentityStoreConfig();
@@ -1281,6 +1285,7 @@ export class FlociContainer extends FlociBaseContainer {
     this.withVerifiedPermissionsConfig(new VerifiedPermissionsConfig(false));
     this.withCodePipelineConfig(new CodePipelineConfig(false));
     this.withEmrServerlessConfig(new EmrServerlessConfig(false));
+    this.withEmrContainersConfig(new EmrContainersConfig(false));
     this.withCloudTrailConfig(new CloudTrailConfig(false));
     this.withOrganizationsConfig(new OrganizationsConfig(false));
     this.withIdentityStoreConfig(new IdentityStoreConfig(false));
@@ -1518,6 +1523,14 @@ export class FlociContainer extends FlociBaseContainer {
 
   getEmrServerlessConfig(): EmrServerlessConfig { return this.emrServerlessConfig; }
 
+  withEmrContainersConfig(config: EmrContainersConfig): this {
+    this.replaceConfigEnv(this.emrContainersConfig, config);
+    this.emrContainersConfig = config;
+    return this;
+  }
+
+  getEmrContainersConfig(): EmrContainersConfig { return this.emrContainersConfig; }
+
   withCloudTrailConfig(config: CloudTrailConfig): this {
     this.replaceConfigEnv(this.cloudTrailConfig, config);
     this.cloudTrailConfig = config;
@@ -1712,6 +1725,7 @@ export class FlociContainer extends FlociBaseContainer {
       this.verifiedPermissionsConfig,
       this.codePipelineConfig,
       this.emrServerlessConfig,
+      this.emrContainersConfig,
       this.cloudTrailConfig,
       this.organizationsConfig,
       this.identityStoreConfig,
